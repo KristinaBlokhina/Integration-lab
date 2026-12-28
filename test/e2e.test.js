@@ -199,3 +199,60 @@ test('живі оновлення приходять після запису', a
   ac.abort();
   assert.equal((await anon.call('GET', '/api/session')).data.sess.stage, 'welcome');
 });
+
+test('QR-код і видалення даних учасника', async () => {
+  const f = new Client(); await f.call('POST', '/api/staff/login', { username: 'maria', password: 'longpassword2' });
+  assert.equal((await p1.call('GET', '/api/staff/qr')).status, 401);
+  const qr = (await f.call('GET', '/api/staff/qr')).data;
+  assert.equal(qr.url, BASE + '/#activity'); assert.ok(qr.size >= 21 && qr.d.length > 100);
+
+  const a = new Client(), b = new Client();
+  const id = (await a.call('POST', '/api/join', { nick: 'Видалений' })).data.participant.id;
+  const bid = (await b.call('POST', '/api/join', { nick: 'Інший' })).data.participant.id;
+  await f.call('PUT', '/api/staff/session', { stage: 'stations', open: ['t1'] });
+  const sol = await a.call('POST', '/api/entry', { kind: 'solution', theme: 't1', cardId: 't1c1', text: 'one two three four five six seven eight nine' });
+  const sg = await a.call('POST', '/api/suggestions', { itemId: 'g_health', kind: 'guide', title: 'Нове', body: 'x' });
+  await f.call('POST', '/api/staff/suggestions/' + sg.data.id + '/approve', {});
+  await f.call('PUT', '/api/staff/session', { stage: 'finale' });
+  assert.equal((await b.call('POST', '/api/vote', { entryId: sol.data.id })).status, 200);
+  assert.equal((await b.call('DELETE', '/api/staff/participants/' + id, {})).status, 401);
+  assert.equal((await a.call('DELETE', '/api/me/data', {})).status, 200);
+  assert.equal((await a.call('GET', '/api/me')).data.participant, null);
+  const raw = JSON.stringify((await admin.call('GET', '/api/admin/export')).data);
+  assert.ok(!raw.includes(id) && !raw.includes('Видалений'), 'не лишилося жодного сліду');
+  assert.ok((await anon.call('GET', '/api/content')).data.items.some(i => i.id === 'g_health' && i.title.uk === 'Нове'));
+  assert.equal((await f.call('DELETE', '/api/staff/participants/' + bid, {})).status, 200);
+  assert.equal((await b.call('GET', '/api/me')).data.participant, null);
+  assert.equal((await f.call('DELETE', '/api/staff/participants/nope', {})).status, 404);
+});
+
+test('повна копія відновлює все, невдала нічого не змінює', async () => {
+  const f = new Client(); await f.call('POST', '/api/staff/login', { username: 'maria', password: 'longpassword2' });
+  await f.call('PUT', '/api/staff/texts', { lang: 'uk', key: 'w_prompt', value: 'З копії' });
+  const strip = d => { const { exported_at, audit, ...r } = d; for (const k of Object.keys(r)) if (Array.isArray(r[k])) r[k] = r[k].map(x => JSON.stringify(x)).sort(); return r; };
+  const dump = (await admin.call('GET', '/api/admin/export')).data;
+  assert.ok(dump.flow.length && dump.themes.length && dump.users.length === 2 && dump.participants.length);
+  assert.equal((await f.call('GET', '/api/admin/export')).status, 403);
+  assert.equal((await f.call('POST', '/api/admin/restore', dump)).status, 403);
+  /* зіпсувати все */
+  await f.call('PUT', '/api/staff/texts', { lang: 'uk', key: 'w_prompt', value: 'Зіпсовано' });
+  await f.call('PUT', '/api/staff/flow', { stages: [{ id: 'only', type: 'page', title: { uk: 'x' } }] });
+  await f.call('DELETE', '/api/staff/content/g_health');
+  for (const p of dump.participants) await f.call('DELETE', '/api/staff/participants/' + p.id, {});
+  await admin.call('DELETE', '/api/admin/users/' + (await admin.call('GET', '/api/admin/users')).data.items.find(u => u.username === 'maria').id);
+  const broken = (await admin.call('GET', '/api/admin/export')).data;
+  /* погані файли */
+  for (const bad of [{}, { ...dump, format: 1 }, { ...dump, flow: [] }, { ...dump, participants: [{ id: 'x' }] }, { ...dump, content: [{ ...dump.content[0], data: { links: [{ url: 'javascript:alert(1)' }] } }] }]) {
+    assert.equal((await admin.call('POST', '/api/admin/restore', bad)).status, 400);
+  }
+  assert.deepEqual(strip((await admin.call('GET', '/api/admin/export')).data), strip(broken), 'після помилки дані ті самі');
+  assert.equal((await admin.call('POST', '/api/admin/restore', dump)).status, 200);
+  assert.deepEqual(strip((await admin.call('GET', '/api/admin/export')).data), strip(dump));
+  assert.ok((await p1.call('GET', '/api/me')).data.participant, 'учасник лишився приєднаним');
+  assert.equal((await new Client().call('POST', '/api/staff/login', { username: 'maria', password: 'longpassword2' })).status, 200);
+});
+
+test('група з однієї мережі може приєднатися', async () => {
+  const r = await Promise.all(Array.from({ length: 80 }, () => new Client().call('POST', '/api/join', { nick: 'Гість' })));
+  assert.ok(r.every(x => x.status === 200));
+});

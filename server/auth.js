@@ -87,6 +87,15 @@ async function participantFromToken(token) {
   if (p && Date.now() - p.last_seen > 60000) await q.run('UPDATE participants SET last_seen=? WHERE id=?', Date.now(), p.id);
   return p || null;
 }
+/* Повне видалення даних учасника з усіх заходів. Схвалені пропозиції лишаються на сайті, але без імені. */
+async function deleteParticipant(id) {
+  const p = await q.get('SELECT id,nick FROM participants WHERE id=?', id); if (!p) fail('not found', 404);
+  const nicks = (await q.all("SELECT DISTINCT nick FROM suggestions WHERE participant_id=? AND status='approved' AND nick<>''", id)).map(r => r.nick);
+  for (const n of nicks) await q.run('UPDATE content SET updated_by=replace(updated_by, ?, ?) WHERE updated_by LIKE ?', ' (від ' + n + ')', '', '% (від %)');
+  await q.run("DELETE FROM activity WHERE uid=? OR (kind='vote' AND split_part(key,'~',1)=?)", id, id);
+  await q.run('DELETE FROM suggestions WHERE participant_id=?', id);
+  await q.run('DELETE FROM participants WHERE id=?', id);
+}
 function parseCookies(h) {
   const o = {}; String(h || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = p.slice(i + 1).trim(); });
   return o;
@@ -132,4 +141,4 @@ async function changeOwnPassword(id, oldPw, newPw, keepToken) {
   await tx(async () => { await q.run('UPDATE users SET pass=? WHERE id=?', hashPassword(newPw), id); await q.run('DELETE FROM staff_sessions WHERE user_id=? AND token<>?', id, sha(keepToken)); });
 }
 
-module.exports = { SCOOKIE, PCOOKIE, STAFF_TTL, needsSetup, bootstrap, setupAdmin, verifyLogin, createStaffSession, destroyStaffSession, staffFromToken, createParticipant, participantFromToken, parseCookies, listUsers, createUser, updateUser, deleteUser, changeOwnPassword, hashPassword, validatePassword };
+module.exports = { SCOOKIE, PCOOKIE, STAFF_TTL, needsSetup, bootstrap, setupAdmin, verifyLogin, createStaffSession, destroyStaffSession, staffFromToken, createParticipant, participantFromToken, deleteParticipant, parseCookies, listUsers, createUser, updateUser, deleteUser, changeOwnPassword, hashPassword, validatePassword };

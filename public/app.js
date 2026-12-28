@@ -133,7 +133,7 @@ async function loadQueue(){
   render();
 }
 async function loadUsers(){ if (!isAdmin()) return; try{ S.users = (await api('GET', '/api/admin/users')).items; S.audit = (await api('GET', '/api/admin/audit')).items; }catch(e){} render(); }
-async function loadSessions(){ if (!isStaff()) return; try{ S.sessions = (await api('GET', '/api/staff/sessions')).items; }catch(e){} render(); }
+async function loadSessions(){ if (!isStaff()) return; try{ S.sessions = (await api('GET', '/api/staff/sessions')).items; S.people = (await api('GET', '/api/staff/participants')).items; }catch(e){} render(); }
 function onView(){
   if (S.view === 'facilitator' && isStaff()){ refreshState(); loadQueue(); if (S.tab === 'team') loadUsers(); if (S.tab === 'report') loadSessions(); }
   else { refreshState(); if (S.view === 'guide' || S.view === 'project') loadMine(); }
@@ -190,7 +190,7 @@ function draw(){
   document.title = 'Integration Lab';
   document.documentElement.lang = lang;
   $app.innerHTML = (S.offline ? '<div class="offline">' + esc(t('offline')) + '</div>' : '') +
-    '<div class="wrap' + (S.view === 'facilitator' ? ' fac' : '') + '">' + header() + nav() + banners() + bodyView() + footer() + '</div>';
+    '<div class="wrap' + (S.view === 'facilitator' ? ' fac' : '') + '">' + header() + nav() + banners() + bodyView() + privacyCard() + footer() + '</div>' + qrView();
   $app.querySelectorAll('input[id],textarea[id],select[data-draft]').forEach(el => {
     if (drafts[el.id] == null) return;
     if (el.type === 'checkbox') el.checked = !!drafts[el.id]; else el.value = drafts[el.id];
@@ -230,7 +230,7 @@ function banners(){
 function footer(){
   const left = isStaff() ? '<span class="muted">' + esc(S.me.staff.name || S.me.staff.username) + '</span> <button class="linkbtn" data-act="logout">' + t('staff_logout') + '</button>'
     : '<button class="linkbtn" data-act="go" data-v="login">' + t('staff_login') + '</button>';
-  const right = joined() ? '<button class="linkbtn" data-act="leave">' + t('leave_btn') + '</button>' : '';
+  const right = '<button class="linkbtn" data-act="privacy">' + t('pr_link') + '</button>' + (joined() ? ' <button class="linkbtn" data-act="leave">' + t('leave_btn') + '</button>' : '');
   return '<div class="foot"><div>' + left + '</div><div>' + right + '</div></div>';
 }
 function rail(clickable){
@@ -259,6 +259,17 @@ function reasons(d, list){
 const cardText = id => { for (const th of themes()){ const c = (th.cards || []).find(x => x.id === id); if (c) return loc(c.t); } const e = D().entries.find(x => x.id === id); return e ? e.text : ''; };
 
 /* ---------- учасник ---------- */
+/* Що відбувається з даними учасника (текст редагується у вкладці «Тексти») */
+function privacyCard(){
+  if (!S.privacy) return '';
+  const del = !joined() ? '' : S.privDel ? '<p>' + esc(t('pr_del_c')) + '</p><div class="row"><button class="btn danger sm" data-act="privacyDelete">' + t('pr_del') + '</button><button class="btn ghost sm" data-act="privacyAsk">' + t('cancel') + '</button></div>'
+    : '<div><button class="btn danger sm" data-act="privacyAsk">' + t('pr_del') + '</button></div>';
+  return '<div class="card stack" id="privacy" style="margin-top:14px"><h3>' + esc(t('pr_t')) + '</h3>' + String(t('pr_text')).split(/\n+/).map(p => '<p class="small">' + esc(p) + '</p>').join('') + del + '<div><button class="btn ghost sm" data-act="privacy">' + t('close_w') + '</button></div></div>';
+}
+function qrView(){
+  const q = S.qr; if (!q || !isStaff()) return '';
+  return '<div class="qr" role="dialog" aria-modal="true" aria-label="' + esc(t('qr_t')) + '"><h2>' + esc(t('qr_t')) + '</h2><svg viewBox="-4 -4 ' + (q.size + 8) + ' ' + (q.size + 8) + '" shape-rendering="crispEdges" role="img" aria-label="QR"><path d="' + esc(q.d) + '"/></svg><b>' + esc(q.url.replace(/^https?:\/\//, '').replace(/\/#activity$/, '')) + '</b><button class="btn" data-act="qrClose">' + t('close_w') + '</button></div>';
+}
 function partView(){
   if (!joined()) return joinView();
   const st = stageNow(), ty = st.type;
@@ -272,7 +283,7 @@ function pageView(st){
   return card('<h2>' + esc(stageTitle(st)) + '</h2>' + md(loc(st.text)) + linksHtml(st.links));
 }
 function joinView(){
-  return card('<h2>' + t('join_t') + '</h2><p class="muted">' + t('join_p') + '</p><div><label for="nick">' + t('nick') + '</label><input type="text" id="nick" maxlength="40" placeholder="' + esc(t('nickph')) + '" autocomplete="nickname"></div><div><button class="btn" data-act="join">' + t('start') + '</button></div>');
+  return card('<h2>' + t('join_t') + '</h2><p class="muted">' + t('join_p') + '</p><div><label for="nick">' + t('nick') + '</label><input type="text" id="nick" maxlength="40" placeholder="' + esc(t('nickph')) + '" autocomplete="nickname"></div><div><button class="btn" data-act="join">' + t('start') + '</button></div><p class="small muted">' + esc(t('pr_short')) + ' <button class="linkbtn" data-act="privacy">' + t('pr_link') + '</button></p>');
 }
 function welcomeView(){
   const wall = ents('icebreaker').slice().reverse().map(e => '<div class="quote"><div class="who">' + esc(nm(e)) + '</div>' + tx(e.text) + '</div>').join('');
@@ -354,7 +365,7 @@ function facView(){
 function facControl(){
   const ty = stageNow().type, isD = ty === 'debate', d = getDebate(S.sess.debateId);
   const opts = allDebates().map(x => '<option value="' + esc(x.id) + '"' + (x.id === S.sess.debateId ? ' selected' : '') + '>' + esc(trunc(loc(x.q), 72)) + '</option>').join('');
-  let left = '<div class="card stack"><h3>' + t('join_link') + '</h3><div class="row"><input type="text" readonly id="joinlink" value="' + esc(location.origin + '/#activity') + '" style="flex:1;min-width:200px"><button class="btn sm" data-act="copyLink">' + t(S.copiedLink ? 'copied' : 'copy_link') + '</button></div></div>';
+  let left = '<div class="card stack"><h3>' + t('join_link') + '</h3><div class="row"><input type="text" readonly id="joinlink" value="' + esc(location.origin + '/#activity') + '" style="flex:1;min-width:200px"><button class="btn sm" data-act="copyLink">' + t(S.copiedLink ? 'copied' : 'copy_link') + '</button><button class="btn ghost sm" data-act="qrShow">' + t('qr_show') + '</button></div></div>';
   left += '<div class="card stack"><h3>' + t('question') + '</h3><div><select id="fq" aria-label="' + esc(t('question')) + '">' + opts + '</select></div>' +
     '<div class="row"><div style="width:130px"><label for="minw">' + t('minwords') + '</label><input type="number" id="minw" min="1" max="60" value="' + S.sess.minWords + '"></div>' +
     '<button class="btn" data-act="reveal" style="align-self:flex-end">' + t(S.sess.revealed ? 'hide' : 'reveal') + '</button></div></div>';
@@ -429,8 +440,11 @@ function facLive(){
 function facReport(){
   const cur = S.sess.sid;
   const sel = S.sessions.length > 1 ? '<div><label for="repsel">' + t('rep_sess') + '</label><select id="repsel" data-chg="repSess">' + S.sessions.map((s, i) => '<option value="' + esc(s.sid) + '"' + ((S.repSid || cur) === s.sid ? ' selected' : '') + '>' + esc((s.sid === cur ? t('rep_current') + ' · ' : '') + fmtDate(s.created_at) + (s.label ? ' · ' + s.label : '') + ' (' + s.people + ')') + '</option>').join('') + '</select></div>' : '';
-  return card('<h3>' + t('report_t') + '</h3>' + sel + '<pre class="report">' + esc(reportText()) + '</pre><div class="row"><button class="btn" data-act="copy">' + t(S.copied ? 'copied' : 'copy') + '</button><button class="btn ghost" data-act="csv">' + t('csv') + '</button>' +
-    (isAdmin() ? '<a class="btn ghost" style="text-decoration:none" href="/api/admin/export" download>' + t('backup') + '</a>' : '') + '</div>');
+  const ppl = (S.people || []).map(p => '<tr><td>' + esc(p.nick || t('anon')) + '</td><td class="small">' + fmtDate(p.last_seen) + '</td><td>' + rmBtn('p|' + p.id) + '</td></tr>').join('');
+  const rs = S.restore, backup = !isAdmin() ? '' : card('<h3>' + t('bk_t') + '</h3><p class="small muted">' + t('bk_hint') + '</p>' + (rs ? '<p>' + esc(t('rs_c', { d:fmtDate(Date.parse(rs.exported_at)), p:rs.participants.length, c:rs.content.filter(c => !c.deleted).length })) + '</p><div class="row"><button class="btn danger sm" data-act="restoreDo">' + t('rs_yes') + '</button><button class="btn ghost sm" data-act="restoreCancel">' + t('cancel') + '</button></div>'
+    : '<div class="row"><a class="btn ghost" style="text-decoration:none" href="/api/admin/export" download>' + t('backup') + '</a><button class="btn ghost" data-act="restorePick">' + t('rs_btn') + '</button></div>'));
+  return '<div class="stack">' + card('<h3>' + t('report_t') + '</h3>' + sel + '<pre class="report">' + esc(reportText()) + '</pre><div class="row"><button class="btn" data-act="copy">' + t(S.copied ? 'copied' : 'copy') + '</button><button class="btn ghost" data-act="csv">' + t('csv') + '</button></div>') +
+    card('<h3>' + t('pp_t') + '</h3><p class="small muted">' + t('pp_hint') + '</p><div class="scroll"><table><thead><tr><th>' + t('nickc') + '</th><th>' + t('pp_seen') + '</th><th></th></tr></thead><tbody>' + (ppl || '<tr><td colspan="3" class="muted">' + t('empty') + '</td></tr>') + '</tbody></table></div>') + backup + '</div>';
 }
 function facSug(){
   const st = S.sugQ.status;
@@ -700,6 +714,29 @@ const ACT = {
     return guard(async () => { await api('POST', '/api/join', { nick:nick, lang:lang }); drafts.nick = ''; await refreshState(); });
   },
   async leave(){ return guard(async () => { await api('POST', '/api/leave', {}); S.me.participant = null; S.answers = []; S.entries = []; S.myVotes = []; S.mySug = []; S.ui = { pick:null, editing:false, theme:null, card:null, fbRate:0, flash:'' }; }); },
+  privacy(){ S.privacy = !S.privacy; S.privDel = false; if (S.privacy) setTimeout(() => { const el = document.getElementById('privacy'); if (el) el.scrollIntoView({ block:'nearest' }); }, 60); },
+  privacyAsk(){ S.privDel = !S.privDel; },
+  privacyDelete(){ return guard(async () => { await api('DELETE', '/api/me/data', {}); S.privDel = false; S.privacy = false; S.mySug = []; S.ui = { pick:null, editing:false, theme:null, card:null, fbRate:0, flash:'' }; await refreshState(); S.ok = t('pr_done'); window.scrollTo(0, 0); }); },
+  qrShow(){ return guard(async () => { S.qr = await api('GET', '/api/staff/qr'); }); },
+  qrClose(){ S.qr = null; },
+  restorePick(){
+    const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json';
+    i.onchange = async () => {
+      S.err = ''; S.ok = ''; S.restore = null;
+      try{ const d = JSON.parse(await i.files[0].text()); if (d.format !== 2 || !Array.isArray(d.participants) || !Array.isArray(d.content)) throw 0; S.restore = d; }catch(e){ S.err = t('rs_bad'); }
+      render();
+    };
+    i.click();
+  },
+  restoreCancel(){ S.restore = null; },
+  restoreDo(){
+    return guard(async () => {
+      const now = await api('GET', '/api/admin/export');
+      download('integration-lab-before-restore.json', JSON.stringify(now), 'application/json');
+      try{ await api('POST', '/api/admin/restore', S.restore); }catch(e){ if (e.status === 400) e.message = t('rs_bad'); throw e; }
+      S.restore = null; await refreshState(); await loadContent(); await loadSessions(); S.ok = t('rs_ok');
+    });
+  },
   pickSide(d){ S.ui.pick = d.v; },
   submitAns(){
     const dd = getDebate(S.sess.debateId); if (!dd || !S.ui.pick) return;
@@ -749,6 +786,7 @@ const ACT = {
     const p = String(d.v).split('|'); S.rm = '';
     if (p[0] === 'a') return guard(async () => { await api('DELETE', '/api/staff/activity', { kind:'answers', uid:p[1], key:p[2] }); await refreshState(); });
     if (p[0] === 'e') return guard(async () => { await api('DELETE', '/api/staff/activity', { kind:'entries', uid:p[1], key:p[2] }); await refreshState(); });
+    if (p[0] === 'p') return guard(async () => { await api('DELETE', '/api/staff/participants/' + encodeURIComponent(p[1]), {}); await loadSessions(); await refreshState(); });
     if (p[0] === 'c') return guard(async () => { await api('DELETE', '/api/staff/content/' + encodeURIComponent(p[1])); await loadContent(); });
     if (p[0] === 'f') return guard(() => putFlow(flow().filter(x => x.id !== p[1])));
     if (p[0] === 'h') return guard(() => putThemes(themes().filter(x => x.id !== p[1])));
@@ -900,6 +938,7 @@ $app.addEventListener('keydown', e => {
   else if (id === 's_pass') { e.preventDefault(); ACT.setup(); }
   else if (id === 'nick') { e.preventDefault(); ACT.join(); }
 });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.qr){ S.qr = null; render(); } });
 window.addEventListener('hashchange', () => { routeFromHash(); onView(); render(); });
 
 /* ---------- запуск ---------- */

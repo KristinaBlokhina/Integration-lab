@@ -8,13 +8,15 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
+const qrcode = require('qrcode-generator');
 const { q, tx, pool, kvGet, kvAll, kvSet, audit, initSchema, ensureSeed, defaultSess } = require('./db');
 const auth = require('./auth');
 
 const PORT = +process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC = path.join(__dirname, '..', 'public');
-const MAX_BODY = 200 * 1024;
+const MAX_BODY = 200 * 1024, MAX_RESTORE = 30 * 1024 * 1024;
+const JOINS_PER_HOUR = 300; /* з однієї мережі: на заході всі часто в одному Wi-Fi */
 const STAGE_TYPES = ['welcome', 'debate', 'stations', 'finale', 'page'];
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const LANGS = ['uk', 'ro', 'en'];
@@ -154,15 +156,21 @@ R('GET', '/api/content', 'public', async () => ({ rev: rev.c, items: await listC
 R('GET', '/api/session', 'public', async () => ({ rev: rev.s, ...await loadState() }));
 
 R('POST', '/api/join', 'public', async ctx => {
-  limit('join:' + ctx.ip, 40, 3600000);
   const nick = str(ctx.body.nick, 40, 'nick'), lang = LANGS.includes(ctx.body.lang) ? ctx.body.lang : 'uk';
-  if (ctx.part) { await q.run('UPDATE participants SET nick=?, lang=? WHERE id=?', nick, lang, ctx.part.id); bump('a'); return { participant: { id: ctx.part.id, nick } }; }
+  if (ctx.part) { limit('w:' + ctx.part.id, 90, 60000); await q.run('UPDATE participants SET nick=?, lang=? WHERE id=?', nick, lang, ctx.part.id); bump('a'); return { participant: { id: ctx.part.id, nick } }; }
+  limit('join:' + ctx.ip, JOINS_PER_HOUR, 3600000);
   const { id, token } = await auth.createParticipant(nick, lang);
   ctx.setCookie(auth.PCOOKIE, token, 60 * 86400);
   bump('a');
   return { participant: { id, nick } };
 });
 R('POST', '/api/leave', 'public', async ctx => { ctx.clearCookie(auth.PCOOKIE); return { ok: true }; });
+
+/* учасник сам видаляє все, що залишив */
+R('DELETE', '/api/me/data', 'participant', async ctx => {
+  await auth.deleteParticipant(ctx.part.id); ctx.clearCookie(auth.PCOOKIE);
+  bump('a', 'c'); await audit('participant', 'data-delete', ''); return { ok: true };
+});
 
 R('POST', '/api/staff/login', 'public', async ctx => {
   const username = str(ctx.body.username, 60, 'username'), password = typeof ctx.body.password === 'string' ? ctx.body.password : '';
@@ -322,6 +330,20 @@ R('DELETE', '/api/staff/activity', 'staff', async ctx => {
 });
 R('GET', '/api/staff/participants', 'staff', async () => ({ items: await q.all('SELECT id,nick,lang,created_at,last_seen FROM participants ORDER BY last_seen DESC LIMIT 500') }));
 
+R('DELETE', '/api/staff/participants/:id', 'staff', async ctx => {
+  await auth.deleteParticipant(ctx.params.id);
+  bump('a', 'c'); await audit(ctx.staff.username, 'participant-delete', ctx.params.id); return { ok: true };
+});
+/* QR-код із посиланням на цей сайт */
+R('GET', '/api/staff/qr', 'staff', async ctx => {
+  const host = String(ctx.req.headers.host || ''); if (!/^[A-Za-z0-9.-]+(:\d+)?$/.test(host)) throw bad('invalid host');
+  const url = (ctx.secure ? 'https://' : 'http://') + host + '/#activity', qr = qrcode(0, 'M');
+  qr.addData(url); qr.make();
+  const size = qr.getModuleCount(); let d = '';
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (qr.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+  return { url, size, d };
+});
+
 /* сценарій заходу та теми: редагуються фасилітатором на сайті */
 function cleanCards(v) {
   if (!Array.isArray(v) || v.length > 14) throw bad('invalid cards');
@@ -332,10 +354,10 @@ function cleanCards(v) {
     return { id, t };
   });
 }
-R('PUT', '/api/staff/flow', 'staff', async ctx => {
-  const v = ctx.body.stages; if (!Array.isArray(v) || v.length < 1 || v.length > 20) throw bad('1-20 stages required');
+function cleanFlow(v) {
+  if (!Array.isArray(v) || v.length < 1 || v.length > 20) throw bad('1-20 stages required');
   const seen = new Set();
-  const flow = v.map(x => {
+  return v.map(x => {
     const id = str(x && x.id, 40, 'id'); if (!ID_RE.test(id) || seen.has(id)) throw bad('invalid stage id'); seen.add(id);
     if (!STAGE_TYPES.includes(x.type)) throw bad('invalid stage type');
     const title = cleanLoc(x.title, 80, 'title'); if (!LANGS.some(l => title[l])) throw bad('stage title required');
@@ -343,18 +365,24 @@ R('PUT', '/api/staff/flow', 'staff', async ctx => {
     if (x.type === 'debate') o.round = x.round === 2 ? 2 : 1;
     return o;
   });
+}
+R('PUT', '/api/staff/flow', 'staff', async ctx => {
+  const flow = cleanFlow(ctx.body.stages);
   const s = await getSess(); if (!flow.some(x => x.id === s.stage)) { s.stage = flow[0].id; s.revealed = false; await setSess(s); }
   await kvSet('flow', flow); bump('a', 's'); await audit(ctx.staff.username, 'flow-update', flow.length + ' stages'); return { flow, sess: s };
 });
-R('PUT', '/api/staff/themes', 'staff', async ctx => {
-  const v = ctx.body.themes; if (!Array.isArray(v) || v.length < 1 || v.length > 12) throw bad('1-12 themes required');
+function cleanThemes(v) {
+  if (!Array.isArray(v) || v.length < 1 || v.length > 12) throw bad('1-12 themes required');
   const seen = new Set(), cardIds = new Set();
-  const themes = v.map(x => {
+  return v.map(x => {
     const id = str(x && x.id, 40, 'id'); if (!ID_RE.test(id) || seen.has(id)) throw bad('invalid theme id'); seen.add(id);
     const name = cleanLoc(x.name, 120, 'name'); if (!LANGS.some(l => name[l])) throw bad('theme name required');
     const cards = cleanCards(x.cards || []); cards.forEach(c => { if (cardIds.has(c.id)) throw bad('duplicate card id'); cardIds.add(c.id); });
     return { id, name, q: cleanLoc(x.q, 240, 'q'), a: cleanLoc(x.a, 80, 'a'), b: cleanLoc(x.b, 80, 'b'), cards };
   });
+}
+R('PUT', '/api/staff/themes', 'staff', async ctx => {
+  const themes = cleanThemes(ctx.body.themes);
   const s = await getSess(), ids = themes.map(x => x.id);
   s.open = (s.open || []).filter(x => ids.includes(x));
   if (!ids.includes(s.debateId) && !(s.custom || []).some(c => c.id === s.debateId)) { s.debateId = ids[0]; s.revealed = false; }
@@ -453,17 +481,75 @@ R('PATCH', '/api/admin/users/:id', 'admin', async ctx => { const u = await auth.
 R('DELETE', '/api/admin/users/:id', 'admin', async ctx => { await auth.deleteUser(+ctx.params.id, ctx.staff.id); await audit(ctx.staff.username, 'user-delete', ctx.params.id); return { ok: true }; });
 R('GET', '/api/admin/audit', 'admin', async () => ({ items: await q.all('SELECT ts,actor,action,detail FROM audit ORDER BY id DESC LIMIT 200') }));
 R('GET', '/api/admin/export', 'admin', async ctx => {
-  const dump = {
+  const st = await loadState(), dump = {
+    format: 2,
     exported_at: new Date().toISOString(),
     sessions: await q.all('SELECT * FROM sessions'),
-    participants: await q.all('SELECT id,nick,lang,created_at FROM participants'),
+    participants: await q.all('SELECT * FROM participants'),
     activity: (await q.all('SELECT * FROM activity')).map(r => Object.assign(r, { data: JSON.parse(r.data) })),
     content: (await q.all('SELECT * FROM content')).map(r => Object.assign(r, { data: JSON.parse(r.data) })),
     suggestions: (await q.all('SELECT * FROM suggestions')).map(sugOut),
-    session_state: await getSess()
+    users: await q.all('SELECT username,name,role,pass,disabled,created_at FROM users ORDER BY id'),
+    audit: await q.all('SELECT ts,actor,action,detail FROM audit ORDER BY id'),
+    session_state: st.sess, flow: st.flow, themes: st.themes, texts: st.texts
   };
   ctx.res.setHeader('Content-Disposition', 'attachment; filename="integration-lab-backup-' + new Date().toISOString().slice(0, 10) + '.json"');
   return dump;
+});
+
+/* Відновлення з повної копії: замінює дані заходу й контент. Наявні акаунти не змінює, відсутні додає.
+   Журнал дій лишається теперішній. Усе в одній транзакції: або відновлено повністю, або нічого не змінилося. */
+const RESTORE = {
+  sessions: ['sid', 'label', 'created_at'],
+  participants: ['id', 'nick', 'token', 'lang', 'created_at', 'last_seen'],
+  activity: ['sid', 'uid', 'kind', 'key', 'data', 'ts'],
+  content: ['id', 'kind', 'ord', 'data', 'version', 'deleted', 'updated_at', 'updated_by'],
+  suggestions: ['id', 'item_id', 'kind', 'lang', 'data', 'note', 'participant_id', 'nick', 'status', 'reason', 'created_at', 'decided_by', 'decided_at']
+};
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+function cleanBackup(b) {
+  if (b.format !== 2) throw bad('invalid backup');
+  const out = { rows: {} };
+  for (const [t, cols] of Object.entries(RESTORE)) {
+    if (!Array.isArray(b[t]) || !b[t].every(isObj)) throw bad('invalid backup');
+    out.rows[t] = b[t].map(r => {
+      if (cols.includes('data')) {
+        if (!isObj(r.data)) throw bad('invalid backup');
+        if (r.kind === 'answer' && r.data.choice !== 'A' && r.data.choice !== 'B') throw bad('invalid backup');
+        if (r.data.links) cleanLinks(r.data.links);
+      }
+      return Object.fromEntries(cols.map(c => [c, c === 'data' ? JSON.stringify(r.data) : r[c] === undefined ? null : r[c]]));
+    });
+  }
+  out.flow = cleanFlow(b.flow); out.themes = cleanThemes(b.themes);
+  out.sess = b.session_state;
+  if (!isObj(out.sess) || !b.sessions.some(s => s.sid === out.sess.sid) || !Array.isArray(out.sess.open) || !Array.isArray(out.sess.custom)) throw bad('invalid backup');
+  out.texts = {};
+  for (const l of LANGS) for (const [k, v] of Object.entries((isObj(b.texts) && b.texts[l]) || {})) {
+    if (I18N_KEYS && I18N_KEYS.has(k) && typeof v === 'string' && !/[<>]/.test(v)) (out.texts[l] = out.texts[l] || {})[k] = v;
+  }
+  if (!Array.isArray(b.users)) throw bad('invalid backup');
+  out.users = b.users.map(u => {
+    if (!isObj(u) || !/^[A-Za-z0-9._@-]{3,60}$/.test(u.username) || !/^scrypt\$[^$]+\$[^$]+$/.test(u.pass)) throw bad('invalid backup');
+    return u;
+  });
+  return out;
+}
+R('POST', '/api/admin/restore', 'admin', async ctx => {
+  const b = cleanBackup(ctx.body);
+  try {
+    for (const t of Object.keys(RESTORE)) {
+      const cols = RESTORE[t].join(',');
+      await q.run('DELETE FROM ' + t);
+      await q.run(`INSERT INTO ${t}(${cols}) SELECT ${cols} FROM json_populate_recordset(NULL::${t}, ?)`, JSON.stringify(b.rows[t]));
+    }
+    for (const u of b.users) {
+      if (await q.get('SELECT 1 x FROM users WHERE lower(username)=lower(?)', u.username)) continue;
+      await q.run('INSERT INTO users(username,name,role,pass,disabled,created_at) VALUES(?,?,?,?,?,?)', u.username, String(u.name || ''), u.role === 'admin' ? 'admin' : 'facilitator', u.pass, u.disabled ? 1 : 0, +u.created_at || Date.now());
+    }
+  } catch (e) { if (/^2[23]/.test(e.code || '')) throw bad('invalid backup'); throw e; }
+  await setSess(Object.assign(defaultSess('s1'), b.sess)); await kvSet('flow', b.flow); await kvSet('themes', b.themes); await kvSet('texts', b.texts);
+  bump('a', 'c', 's'); await audit(ctx.staff.username, 'restore', String(ctx.body.exported_at || '')); return { ok: true };
 });
 
 /* ---------- HTTP-каркас ---------- */
@@ -489,9 +575,9 @@ function sendStatic(req, res, pathname) {
   }
   h['Content-Length'] = buf.length; res.writeHead(200, h); res.end(req.method === 'HEAD' ? undefined : buf); return true;
 }
-const readBody = req => new Promise((resolve, reject) => {
+const readBody = (req, max) => new Promise((resolve, reject) => {
   let n = 0; const ch = [];
-  req.on('data', c => { n += c.length; if (n > MAX_BODY) { reject(new HttpError(413, 'payload too large')); req.destroy(); } else ch.push(c); });
+  req.on('data', c => { n += c.length; if (n > max) { reject(new HttpError(413, 'payload too large')); req.destroy(); } else ch.push(c); });
   req.on('end', () => { if (!n) return resolve({}); try { const j = JSON.parse(Buffer.concat(ch).toString('utf8')); resolve(j && typeof j === 'object' ? j : {}); } catch (_) { reject(bad('invalid json')); } });
   req.on('error', reject);
 });
@@ -530,13 +616,13 @@ const server = http.createServer(async (req, res) => {
     const staffToken = cookies[auth.SCOOKIE] || '', staff = await auth.staffFromToken(staffToken), part = await auth.participantFromToken(cookies[auth.PCOOKIE] || '');
     const secure = process.env.COOKIE_SECURE === '1' || (process.env.COOKIE_SECURE !== '0' && (req.socket.encrypted || (TRUST_PROXY && req.headers['x-forwarded-proto'] === 'https')));
     const out = [];
-    const ctx = { req, res, ip, url, params, query: Object.fromEntries(url.searchParams), staff, staffToken, part, body: {},
+    const ctx = { req, res, ip, url, params, query: Object.fromEntries(url.searchParams), staff, staffToken, part, secure, body: {},
       setCookie: (n, v, maxAge) => out.push(`${n}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(maxAge)}${secure ? '; Secure' : ''}`),
       clearCookie: n => out.push(`${n}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`) };
     if (route.role === 'staff' && !staff) throw new HttpError(401, 'login required');
     if (route.role === 'admin' && (!staff || staff.role !== 'admin')) throw new HttpError(staff ? 403 : 401, staff ? 'admin only' : 'login required');
     if (route.role === 'participant' && !part) throw new HttpError(401, 'join required');
-    if (req.method !== 'GET' && req.method !== 'HEAD') ctx.body = await readBody(req);
+    if (req.method !== 'GET' && req.method !== 'HEAD') ctx.body = await readBody(req, route.role === 'admin' && pathname === '/api/admin/restore' ? MAX_RESTORE : MAX_BODY);
     const result = req.method === 'GET' ? await route.fn(ctx) : await write(() => route.fn(ctx));
     if (result === undefined) return; /* SSE */
     json(res, 200, result, out.length ? { 'Set-Cookie': out } : {});

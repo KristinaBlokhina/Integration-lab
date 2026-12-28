@@ -174,3 +174,71 @@ Object.assign(I18N.ro, {
   tab_x:'Texte', tx_hint:'Schimbați orice text de pe site. Alegeți limba, editați și apăsați „Salvează” – apare imediat pe toate dispozitivele. „Resetează” readuce textul original.', tx_search:'Căutare după cheie sau text', tx_common:'Cele mai folosite', tx_save:'Salvează', tx_reset:'Resetează', tx_custom:'modificat', tx_more:'Primele 40 – rafinați căutarea.',
   tx_l_w_t:'Cunoaștere: titlu', tx_l_w_prompt:'Cunoaștere: întrebare', tx_l_w_ph:'Cunoaștere: text în câmpul de răspuns', tx_l_w_list:'Cunoaștere: titlul peretelui', tx_l_join_t:'Intrare: titlu', tx_l_join_p:'Intrare: descriere', tx_l_g_t:'Final: titlu mulțumire', tx_l_g_p:'Final: text mulțumire'
 });
+
+/* ---------- QR-код, дані учасників, резервна копія ---------- */
+Object.assign(I18N.en, {
+  qr_show:'Show QR code',
+  qr_t:'Scan to join',
+  close_w:'Close',
+  pr_short:'Your name and answers are visible to other participants.',
+  pr_link:'About your data',
+  pr_t:'About your data',
+  pr_text:'What we keep: the name or nickname you enter, your language, what you write, your votes and the time of your last visit. You can join without a real name.\n\nWho sees it: introductions, problems and solutions are visible to all participants with your name. Your debate answer becomes visible to everyone after the facilitator reveals the answers. Votes are shown only as totals. Your feedback and suggested corrections are seen only by the organising team.\n\nWhere: on Render and Neon servers in Frankfurt, Germany. One cookie remembers you on this device for up to 60 days. Fonts are loaded from Google. There is no advertising or analytics.\n\nHow long: until you or the organisers delete it. For questions, ask a facilitator.',
+  pr_del:'Delete my data',
+  pr_del_c:'Delete your name, answers, votes and suggestions from all sessions? This cannot be undone. A correction that was already published stays, without your name.',
+  pr_done:'Your data has been deleted.',
+  pp_t:'Participants',
+  pp_hint:'Delete removes the person with all their answers, votes and suggestions from all sessions. This cannot be undone.',
+  pp_seen:'Last visit',
+  bk_t:'Backup',
+  bk_hint:'The file contains everything: answers, names, pages, themes, stages, texts and accounts with encrypted passwords. Keep it private.',
+  rs_btn:'Restore from a file',
+  rs_c:'Replace the current data with the copy from {d}? Participants: {p}, pages: {c}. The current data will first be downloaded as a file. Existing accounts are not changed.',
+  rs_yes:'Replace the data',
+  rs_ok:'Data restored.',
+  rs_bad:'This file is not suitable. A full backup made with the new version of the site is needed.'
+});
+Object.assign(I18N.uk, {
+  qr_show:'Показати QR-код',
+  qr_t:'Скануйте, щоб приєднатися',
+  close_w:'Закрити',
+  pr_short:'Ваше імʼя та відповіді бачать інші учасники.',
+  pr_link:'Про ваші дані',
+  pr_t:'Про ваші дані',
+  pr_text:'Що ми зберігаємо: імʼя або псевдонім, який ви вкажете, мову, ваші тексти, голоси та час останнього відвідування. Справжнє імʼя вказувати не обовʼязково.\n\nХто це бачить: знайомство, проблеми та рішення бачать усі учасники разом із вашим імʼям. Відповідь у дебатах стає видимою всім, коли фасилітатор відкриє відповіді. Голоси показуються лише загальною кількістю. Відгук і запропоновані виправлення бачить лише команда організаторів.\n\nДе: на серверах Render і Neon у Франкфурті, Німеччина. Один файл cookie памʼятає вас на цьому пристрої до 60 днів. Шрифти завантажуються з Google. Реклами й аналітики немає.\n\nЯк довго: доки ви або організатори їх не видалите. Із запитаннями звертайтеся до фасилітатора.',
+  pr_del:'Видалити мої дані',
+  pr_del_c:'Видалити ваше імʼя, відповіді, голоси та пропозиції з усіх заходів? Скасувати це неможливо. Уже опубліковане виправлення залишиться, але без вашого імені.',
+  pr_done:'Ваші дані видалено.',
+  pp_t:'Учасники',
+  pp_hint:'Видалення прибирає людину разом з усіма відповідями, голосами та пропозиціями з усіх заходів. Скасувати це неможливо.',
+  pp_seen:'Останнє відвідування',
+  bk_t:'Резервна копія',
+  bk_hint:'У файлі є все: відповіді, імена, сторінки, теми, етапи, тексти й акаунти із зашифрованими паролями. Нікому його не передавайте.',
+  rs_btn:'Відновити з файлу',
+  rs_c:'Замінити теперішні дані копією від {d}? Учасників: {p}, сторінок: {c}. Спочатку теперішні дані завантажаться окремим файлом. Наявні акаунти не зміняться.',
+  rs_yes:'Замінити дані',
+  rs_ok:'Дані відновлено.',
+  rs_bad:'Цей файл не підходить. Потрібна повна копія, зроблена новою версією сайту.'
+});
+Object.assign(I18N.ro, {
+  qr_show:'Arată codul QR',
+  qr_t:'Scanați pentru a intra',
+  close_w:'Închide',
+  pr_short:'Numele și răspunsurile dvs. sunt vizibile celorlalți participanți.',
+  pr_link:'Despre datele dvs.',
+  pr_t:'Despre datele dvs.',
+  pr_text:'Ce păstrăm: numele sau pseudonimul introdus, limba, textele scrise, voturile și ora ultimei vizite. Nu este nevoie de numele real.\n\nCine le vede: prezentările, problemele și soluțiile sunt vizibile tuturor participanților, împreună cu numele dvs. Răspunsul din dezbatere devine vizibil tuturor după ce facilitatorul afișează răspunsurile. Voturile apar doar ca total. Feedbackul și corecturile sugerate sunt văzute doar de echipa organizatoare.\n\nUnde: pe serverele Render și Neon din Frankfurt, Germania. Un cookie vă ține minte pe acest dispozitiv cel mult 60 de zile. Fonturile se încarcă de la Google. Nu există publicitate sau analiză de trafic.\n\nCât timp: până când dvs. sau organizatorii le ștergeți. Pentru întrebări, adresați-vă unui facilitator.',
+  pr_del:'Șterge datele mele',
+  pr_del_c:'Ștergeți numele, răspunsurile, voturile și sugestiile dvs. din toate sesiunile? Acțiunea nu poate fi anulată. O corectură deja publicată rămâne, fără numele dvs.',
+  pr_done:'Datele dvs. au fost șterse.',
+  pp_t:'Participanți',
+  pp_hint:'Ștergerea elimină persoana cu toate răspunsurile, voturile și sugestiile din toate sesiunile. Acțiunea nu poate fi anulată.',
+  pp_seen:'Ultima vizită',
+  bk_t:'Copie de siguranță',
+  bk_hint:'Fișierul conține tot: răspunsuri, nume, pagini, teme, etape, texte și conturi cu parole criptate. Nu îl transmiteți nimănui.',
+  rs_btn:'Restaurează din fișier',
+  rs_c:'Înlocuiți datele actuale cu copia din {d}? Participanți: {p}, pagini: {c}. Mai întâi, datele actuale se vor descărca într-un fișier. Conturile existente nu se modifică.',
+  rs_yes:'Înlocuiește datele',
+  rs_ok:'Datele au fost restaurate.',
+  rs_bad:'Fișierul nu este potrivit. Este necesară o copie completă făcută cu noua versiune a site-ului.'
+});
