@@ -14,6 +14,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&am
 const wc = s => (String(s || '').trim().match(/\S+/g) || []).length;
 const clone = o => JSON.parse(JSON.stringify(o));
 function detectLang(){ const l = (navigator.language || 'en').slice(0, 2); return (l === 'uk' || l === 'ru') ? 'uk' : (l === 'ro' ? 'ro' : 'en'); }
+const BASE = JSON.parse(JSON.stringify(I18N));
+function applyTexts(x){ x = x || {}; Object.keys(BASE).forEach(l => { I18N[l] = Object.assign({}, BASE[l], x[l] || {}); }); }
 let lang = LS.get('il_lang') || detectLang();
 if (!I18N[lang]) lang = 'en';
 const t = (k, v) => String((I18N[lang] && I18N[lang][k] != null) ? I18N[lang][k] : (I18N.en[k] != null ? I18N.en[k] : k))
@@ -48,6 +50,7 @@ const S = {
   me:{ staff:null, participant:null }, needsSetup:false, loaded:false, err:'', ok:'', offline:!navigator.onLine,
   view:'activity', sub:'about', tab:'control', gcat:'all', q:'',
   sess:Object.assign({}, DEF), answers:[], entries:[], counts:{}, voteCounts:{}, myVotes:[],
+  flow:null, themes:null, texts:{}, txLang:'uk', flowSub:'stages', fedit:null, hedit:null,
   full:null, repData:null, repSid:'', sessions:[],
   content:[], mySug:[], sugQ:{ status:'pending', items:[] }, pendingSug:0, users:[], audit:[],
   confirmNew:false, copied:false, copiedLink:false, copiedJ:false, rm:'', openAcc:{}, edit:null, sug:null,
@@ -58,6 +61,12 @@ const uid = () => S.me.participant ? S.me.participant.id : null;
 const isStaff = () => !!S.me.staff;
 const isAdmin = () => isStaff() && S.me.staff.role === 'admin';
 const joined = () => !!S.me.participant;
+/* Сценарій і теми приходять із сервера; до першого завантаження діють вбудовані значення. */
+const DEFAULT_FLOW = STAGES.map(id => ({ id:id, type:id.replace(/\d$/, ''), round:id === 'debate2' ? 2 : 1, title:null, text:{}, links:[] }));
+const themes = () => S.themes || THEMES;
+const flow = () => S.flow || DEFAULT_FLOW;
+const stageNow = () => flow().find(x => x.id === S.sess.stage) || flow()[0];
+const stageTitle = st => (st.title && loc(st.title)) || t('st_' + st.id);
 
 /* Який набір даних зараз показуємо: звіт іншої сесії, живі дані фасилітатора або дані учасника. */
 function D(){
@@ -65,10 +74,10 @@ function D(){
   if (S.view === 'facilitator' && S.full) return S.full;
   return { answers:S.answers, entries:S.entries, voteCounts:S.voteCounts };
 }
-const allDebates = () => THEMES.map(x => ({ id:x.id, q:x.q, a:x.a, b:x.b, name:x.name }))
+const allDebates = () => themes().map(x => ({ id:x.id, q:x.q, a:x.a, b:x.b, name:x.name }))
   .concat((S.sess.custom || []).map(c => ({ id:c.id, q:c.q, a:c.a, b:c.b, name:{ en:t('custom') }, custom:true })));
 const getDebate = id => allDebates().find(d => d.id === id) || null;
-const round = () => S.sess.stage === 'debate2' ? 2 : 1;
+const round = () => { const st = stageNow(); return st.type === 'debate' && st.round === 2 ? 2 : 1; };
 const ans = () => D().answers;
 const dAns = (r, id) => D().answers.filter(a => a.round === r && a.debateId === id).sort((a, b) => a.ts - b.ts);
 const ents = k => D().entries.filter(e => !k || e.kind === k).sort((a, b) => a.ts - b.ts);
@@ -78,7 +87,7 @@ const nm = x => x.nick || t('anon');
 const participantsN = () => new Set([].concat(D().answers, D().entries).map(x => x.uid).concat((D().votes || []).map(v => v.uid))).size;
 const nAnswered = (r, id) => { if (S.view === 'facilitator') return dAns(r, id).length; const c = S.counts[r + '_' + id]; return c ? c.A + c.B : dAns(r, id).length; };
 const cardsFor = tid => {
-  const th = THEMES.find(x => x.id === tid);
+  const th = themes().find(x => x.id === tid);
   const base = th ? th.cards.map(c => ({ id:c.id, text:loc(c.t), mine:false })) : [];
   const own = ents('problem').filter(e => e.theme === tid).map(e => ({ id:e.id, text:e.text, mine:true, nick:e.nick }));
   return base.concat(own);
@@ -98,10 +107,10 @@ async function refreshState(){
   try{
     if (S.view === 'facilitator' && isStaff()){
       const d = await api('GET', '/api/state?full=1');
-      S.full = d; S.sess = d.sess;
+      S.full = d; S.sess = d.sess; S.flow = d.flow; S.themes = d.themes; S.texts = d.texts || {}; applyTexts(S.texts);
     } else {
       const d = await api('GET', '/api/state');
-      S.sess = d.sess;
+      S.sess = d.sess; S.flow = d.flow; S.themes = d.themes; S.texts = d.texts || {}; applyTexts(S.texts);
       if (d.me){
         S.me.participant = d.me; S.answers = d.answers; S.entries = d.entries; S.counts = d.counts || {}; S.voteCounts = d.voteCounts || {}; S.myVotes = d.myVotes || [];
       } else { S.me.participant = null; S.answers = []; S.entries = []; S.counts = {}; S.voteCounts = {}; S.myVotes = []; }
@@ -225,10 +234,10 @@ function footer(){
   return '<div class="foot"><div>' + left + '</div><div>' + right + '</div></div>';
 }
 function rail(clickable){
-  const st = STAGES, i = st.indexOf(S.sess.stage);
-  return '<ol class="rail">' + st.map((s, k) => {
-    const inner = '<span class="bar"></span><span class="lbl">' + esc(t('st_' + s)) + '</span>';
-    return '<li class="' + (k < i ? 'done' : k === i ? 'on' : '') + '">' + (clickable ? '<button data-act="stage" data-v="' + s + '">' + inner + '</button>' : '<div>' + inner + '</div>') + '</li>';
+  const st = flow(), i = st.findIndex(x => x.id === S.sess.stage);
+  return '<ol class="rail"">' + st.map((s, k) => {
+    const inner = '<span class="bar"></span><span class="lbl">' + esc(stageTitle(s)) + '</span>';
+    return '<li class="' + (k < i ? 'done' : k === i ? 'on' : '') + '">' + (clickable ? '<button data-act="stage" data-v="' + esc(s.id) + '">' + inner + '</button>' : '<div>' + inner + '</div>') + '</li>';
   }).join('') + '</ol>';
 }
 function tally(list){
@@ -247,13 +256,20 @@ function reasons(d, list){
     (list.filter(x => x.choice === side).map(x => '<div class="quote ' + side + '"><div class="who">' + esc(nm(x)) + '</div>' + tx(x.reason) + '</div>').join('') || '<p class="muted small">' + t('empty') + '</p>') + '</div>';
   return '<div class="cols">' + col('A') + col('B') + '</div>';
 }
-const cardText = id => { for (const th of THEMES){ const c = th.cards.find(x => x.id === id); if (c) return loc(c.t); } const e = D().entries.find(x => x.id === id); return e ? e.text : ''; };
+const cardText = id => { for (const th of themes()){ const c = (th.cards || []).find(x => x.id === id); if (c) return loc(c.t); } const e = D().entries.find(x => x.id === id); return e ? e.text : ''; };
 
 /* ---------- учасник ---------- */
 function partView(){
   if (!joined()) return joinView();
-  const st = S.sess.stage;
-  return rail(false) + (st === 'welcome' ? welcomeView() : st === 'stations' ? stationsView() : st === 'finale' ? finaleView() : debateView());
+  const st = stageNow(), ty = st.type;
+  return rail(false) + (ty === 'page' ? pageView(st) : stageIntro(st) + (ty === 'welcome' ? welcomeView() : ty === 'stations' ? stationsView() : ty === 'finale' ? finaleView() : debateView()));
+}
+function stageIntro(st){
+  const txt = st.text ? loc(st.text) : '';
+  return (txt || (st.links && st.links.length)) ? '<div class="card stack" style="margin-bottom:14px">' + md(txt) + linksHtml(st.links) + '</div>' : '';
+}
+function pageView(st){
+  return card('<h2>' + esc(stageTitle(st)) + '</h2>' + md(loc(st.text)) + linksHtml(st.links));
 }
 function joinView(){
   return card('<h2>' + t('join_t') + '</h2><p class="muted">' + t('join_p') + '</p><div><label for="nick">' + t('nick') + '</label><input type="text" id="nick" maxlength="40" placeholder="' + esc(t('nickph')) + '" autocomplete="nickname"></div><div><button class="btn" data-act="join">' + t('start') + '</button></div>');
@@ -281,9 +297,9 @@ function debateView(){
   return card(head + '<div><label>' + t('pick') + '</label><div class="choices">' + ch('A') + ch('B') + '</div></div><div><label for="reason">' + t('reason', { n:min }) + '</label><textarea id="reason" placeholder="' + esc(t('reasonph')) + '"></textarea><span class="counter" data-wc="reason" data-min="' + min + '"></span></div><div><button class="btn" id="subAns" data-act="submitAns" data-need="reason" data-min="' + min + '"' + (p ? '' : ' data-needpick="1"') + '>' + t('submit') + '</button></div>');
 }
 function stationsView(){
-  const open = S.sess.open || [], sel = S.ui.theme, th = THEMES.find(x => x.id === sel);
+  const open = S.sess.open || [], sel = S.ui.theme, th = themes().find(x => x.id === sel);
   let h = '<div><h2>' + t('s_t') + '</h2><p class="muted">' + t('s_p') + '</p></div><div class="themes">' +
-    THEMES.map((x, i) => '<button class="theme" data-act="pickTheme" data-v="' + x.id + '" aria-pressed="' + (sel === x.id) + '"' + (open.indexOf(x.id) < 0 ? ' disabled' : '') + '><span class="n">' + ROMAN[i] + (open.indexOf(x.id) < 0 ? ' · ' + esc(t('s_closed')) : '') + '</span><br><b>' + esc(loc(x.name)) + '</b></button>').join('') + '</div>';
+    themes().map((x, i) => '<button class="theme" data-act="pickTheme" data-v="' + x.id + '" aria-pressed="' + (sel === x.id) + '"' + (open.indexOf(x.id) < 0 ? ' disabled' : '') + '><span class="n">' + ROMAN[i] + (open.indexOf(x.id) < 0 ? ' · ' + esc(t('s_closed')) : '') + '</span><br><b>' + esc(loc(x.name)) + '</b></button>').join('') + '</div>';
   if (th && open.indexOf(th.id) >= 0){
     const cards = cardsFor(th.id), cid = S.ui.card;
     h += '<h3>' + t('s_problems') + '</h3><div class="stack">' + cards.map(c => '<button class="theme" data-act="pickCard" data-v="' + esc(c.id) + '" aria-pressed="' + (cid === c.id) + '">' + tx(c.text) + (c.mine ? '<br><span class="small muted">' + esc(c.nick || t('anon')) + '</span>' : '') + '</button>').join('') + '</div>' +
@@ -327,22 +343,22 @@ function loginView(){
 const trunc = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
 function stat(l, v){ return '<div><b>' + v + '</b><span>' + esc(l) + '</span></div>'; }
 function facView(){
-  const tabs = [['control', t('tab_c')], ['live', t('tab_l')], ['report', t('tab_r')], ['sug', t('tab_s') + (S.pendingSug ? '<span class="badge">' + S.pendingSug + '</span>' : '')]];
+  const tabs = [['control', t('tab_c')], ['live', t('tab_l')], ['flow', t('tab_f')], ['texts', t('tab_x')], ['report', t('tab_r')], ['sug', t('tab_s') + (S.pendingSug ? '<span class="badge">' + S.pendingSug + '</span>' : '')]];
   if (isAdmin()) tabs.push(['team', t('tab_t')]);
   tabs.push(['acct', t('tab_a')]);
   const bar = tabs.map(x => '<button class="btn sm' + (S.tab === x[0] ? '' : ' ghost') + '" data-act="tab" data-v="' + x[0] + '">' + (x[0] === 'sug' ? x[1] : esc(x[1])) + '</button>').join('');
-  const body = S.tab === 'live' ? facLive() : S.tab === 'report' ? facReport() : S.tab === 'sug' ? facSug() : S.tab === 'team' && isAdmin() ? facTeam() : S.tab === 'acct' ? facAcct() : facControl();
+  const body = S.tab === 'texts' ? facTexts() : S.tab === 'flow' ? facFlow() : S.tab === 'live' ? facLive() : S.tab === 'report' ? facReport() : S.tab === 'sug' ? facSug() : S.tab === 'team' && isAdmin() ? facTeam() : S.tab === 'acct' ? facAcct() : facControl();
   const stats = S.full ? '<div class="card" style="margin-bottom:14px"><div class="stat">' + stat(t('partic'), participantsN()) + stat(t('answers'), ans().length) + stat(t('sols'), ents('solution').length) + '</div></div>' : '';
   return rail(true) + stats + '<div class="tabs">' + bar + '</div>' + body;
 }
 function facControl(){
-  const st = S.sess.stage, isD = st === 'debate1' || st === 'debate2', d = getDebate(S.sess.debateId);
+  const ty = stageNow().type, isD = ty === 'debate', d = getDebate(S.sess.debateId);
   const opts = allDebates().map(x => '<option value="' + esc(x.id) + '"' + (x.id === S.sess.debateId ? ' selected' : '') + '>' + esc(trunc(loc(x.q), 72)) + '</option>').join('');
   let left = '<div class="card stack"><h3>' + t('join_link') + '</h3><div class="row"><input type="text" readonly id="joinlink" value="' + esc(location.origin + '/#activity') + '" style="flex:1;min-width:200px"><button class="btn sm" data-act="copyLink">' + t(S.copiedLink ? 'copied' : 'copy_link') + '</button></div></div>';
   left += '<div class="card stack"><h3>' + t('question') + '</h3><div><select id="fq" aria-label="' + esc(t('question')) + '">' + opts + '</select></div>' +
     '<div class="row"><div style="width:130px"><label for="minw">' + t('minwords') + '</label><input type="number" id="minw" min="1" max="60" value="' + S.sess.minWords + '"></div>' +
     '<button class="btn" data-act="reveal" style="align-self:flex-end">' + t(S.sess.revealed ? 'hide' : 'reveal') + '</button></div></div>';
-  left += '<div class="card stack"><h3>' + t('stations_state') + '</h3>' + THEMES.map((x, i) => {
+  left += '<div class="card stack"><h3>' + t('stations_state') + '</h3>' + themes().map((x, i) => {
     const on = (S.sess.open || []).indexOf(x.id) >= 0;
     return '<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="small" style="min-width:0"><b>' + ROMAN[i] + '</b> ' + esc(loc(x.name)) + '</span><button class="btn sm' + (on ? '' : ' ghost') + '" data-act="toggleOpen" data-v="' + x.id + '">' + t(on ? 'open' : 'close') + '</button></div>';
   }).join('') + '</div>';
@@ -352,10 +368,12 @@ function facControl(){
   if (isD && d){
     const r = round(), list = dAns(r, d.id);
     right = card('<div class="eyebrow">' + t(r === 1 ? 'd_t1' : 'd_t2') + '</div><h2>' + esc(loc(d.q)) + '</h2>' + tally(list) + '<span class="chip">' + t('answered', { n:list.length }) + '</span>' + (S.sess.revealed ? reasons(d, list) : ''));
-  } else if (st === 'welcome'){
+  } else if (ty === 'welcome'){
     right = card('<h3>' + t('w_list') + '</h3>' + (ents('icebreaker').slice(-6).reverse().map(e => '<div class="quote"><div class="who">' + esc(nm(e)) + '</div>' + tx(e.text) + '</div>').join('') || '<p class="muted">' + t('empty') + '</p>'));
-  } else if (st === 'stations'){
-    right = card('<h3>' + t('s_t') + '</h3>' + THEMES.map((x, i) => '<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="small" style="min-width:0"><b>' + ROMAN[i] + '</b> ' + esc(loc(x.name)) + '</span><span class="chip">' + ents('solution').filter(e => e.theme === x.id).length + '</span></div>').join(''));
+  } else if (ty === 'stations'){
+    right = card('<h3>' + t('s_t') + '</h3>' + themes().map((x, i) => '<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="small" style="min-width:0"><b>' + ROMAN[i] + '</b> ' + esc(loc(x.name)) + '</span><span class="chip">' + ents('solution').filter(e => e.theme === x.id).length + '</span></div>').join(''));
+  } else if (ty === 'page'){
+    right = card('<h2>' + esc(stageTitle(stageNow())) + '</h2>' + md(loc(stageNow().text)));
   } else {
     right = card('<h3>' + t('f_t') + '</h3>' + topSols(5).map(x => '<div class="sol">' + tx(x.e.text) + '<div class="help">' + x.v + ' · ' + esc(nm(x.e)) + '</div></div>').join('') + (ents('feedback').length ? '<p class="small muted">' + esc(t('fb_rate')) + ' ' + avgRating() + '</p>' : ''));
   }
@@ -383,7 +401,7 @@ function csvText(){
   const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
   const rows = [['type', 'round', 'question_or_theme', 'side', 'text', 'help', 'name', 'language', 'words', 'votes', 'time']];
   ans().forEach(a => { const d = getDebate(a.debateId); rows.push(['answer', a.round, d ? loc(d.q) : a.debateId, a.choice, a.reason, '', a.nick, a.lang, a.words, '', new Date(a.ts).toISOString()]); });
-  ents().forEach(e => { const th = THEMES.find(x => x.id === e.theme); rows.push([e.kind, '', th ? loc(th.name) : '', e.rating || '', e.text, e.help || '', e.nick, e.lang, wc(e.text), e.kind === 'solution' ? votesFor(e.id) : '', new Date(e.ts).toISOString()]); });
+  ents().forEach(e => { const th = themes().find(x => x.id === e.theme); rows.push([e.kind, '', th ? loc(th.name) : '', e.rating || '', e.text, e.help || '', e.nick, e.lang, wc(e.text), e.kind === 'solution' ? votesFor(e.id) : '', new Date(e.ts).toISOString()]); });
   return '﻿' + rows.map(r => r.map(q).join(',')).join('\n');
 }
 function download(name, text, type){
@@ -568,6 +586,82 @@ function projectView(){
     '<div class="stack">' + list + (S.edit && S.edit.isNew && S.edit.kind === kind ? editForm() : '') + (S.sug && !S.sug.itemId && S.sug.kind === kind ? sugForm() : '') + empty + '</div>' + addBtn(kind) + (kind === 'vol' ? '<p class="note">' + t('ask_help') + '</p>' : '') + mySugHtml() + '</div>';
 }
 
+/* ---------- сценарій заходу й теми (редагує фасилітатор) ---------- */
+const STAGE_TYPES = ['welcome', 'debate', 'stations', 'finale', 'page'];
+function langTabs(act, cur, filled){
+  return '<div class="ltabs" role="group" aria-label="' + esc(t('ed_lang')) + '">' + LANGS.map(x => '<button class="chipbtn" data-act="' + act + '" data-v="' + x + '" aria-pressed="' + (cur === x) + '">' + x.toUpperCase() + (filled(x) ? ' ✓' : '') + '</button>').join('') + '</div>';
+}
+const TX_COMMON = ['w_prompt','w_t','w_ph','w_list','join_t','join_p','g_t','g_p'];
+function facTexts(){
+  const L = S.txLang, base = BASE[L] || {}, ov = (S.texts && S.texts[L]) || {};
+  const q = (drafts.txq || '').trim().toLowerCase();
+  let keys = q ? Object.keys(base).filter(k => k.toLowerCase().includes(q) || String(base[k]).toLowerCase().includes(q) || String(ov[k] || '').toLowerCase().includes(q)) : TX_COMMON.filter(k => base[k] != null);
+  const more = keys.length > 40; keys = keys.slice(0, 40);
+  const tabs = '<div class="ltabs">' + LANGS.map(x => '<button class="chipbtn" data-act="txLang" data-v="' + x + '" aria-pressed="' + (L === x) + '">' + x.toUpperCase() + '</button>').join('') + '</div>';
+  const rows = keys.map(k => {
+    const label = I18N[lang]['tx_l_' + k] ? t('tx_l_' + k) : k;
+    const id = 'tx_' + L + '_' + k, cur = ov[k] != null ? ov[k] : base[k];
+    if (drafts[id] == null) drafts[id] = cur;
+    return '<div class="card"><label for="' + id + '"><b>' + esc(label) + '</b> <span class="muted small">' + esc(k) + (ov[k] != null ? ' · ' + esc(t('tx_custom')) : '') + '</span></label><textarea id="' + id + '" style="min-height:70px"></textarea><div class="row"><button class="btn sm" data-act="txSave" data-v="' + k + '">' + t('tx_save') + '</button>' + (ov[k] != null ? '<button class="btn ghost sm" data-act="txReset" data-v="' + k + '">' + t('tx_reset') + '</button>' : '') + '</div></div>';
+  }).join('');
+  return '<div class="stack"><p class="muted small">' + t('tx_hint') + '</p>' + tabs + '<input type="search" id="txq" placeholder="' + esc(t('tx_search')) + '">' + (q ? '' : '<div class="eyebrow">' + t('tx_common') + '</div>') + rows + (more ? '<p class="muted small">' + t('tx_more') + '</p>' : '') + '</div>';
+}
+function facFlow(){
+  const subs = [['stages', t('fl_stages')], ['themes', t('fl_themes')]];
+  return '<div class="stack"><div class="chips">' + subs.map(x => '<button class="chipbtn" data-act="flowSub" data-v="' + x[0] + '" aria-pressed="' + (S.flowSub === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div><p class="muted small">' + t('fl_hint') + '</p>' +
+    (S.flowSub === 'themes' ? themesEditor() : stagesEditor()) + '</div>';
+}
+function stagesEditor(){
+  const list = flow();
+  const rows = list.map((st, i) => {
+    if (S.fedit && S.fedit.id === st.id) return stageForm();
+    const cur = st.id === S.sess.stage;
+    return card('<div class="row" style="justify-content:space-between"><div><b>' + (i + 1) + '. ' + esc(stageTitle(st)) + '</b> <span class="chip">' + esc(t('ty_' + st.type)) + '</span>' + (st.type === 'debate' ? ' <span class="chip">' + t(st.round === 2 ? 'fl_round2s' : 'fl_round1s') + '</span>' : '') + (cur ? ' <span class="chip status-approved">' + t('fl_now') + '</span>' : '') + '</div>' +
+      '<div class="table-actions"><button class="btn ghost sm" data-act="fEdit" data-v="' + esc(st.id) + '">' + t('edit') + '</button><button class="btn ghost sm" data-act="fMove" data-v="' + esc(st.id) + '|-1"' + (i === 0 ? ' disabled' : '') + ' aria-label="' + esc(t('up')) + '">↑</button><button class="btn ghost sm" data-act="fMove" data-v="' + esc(st.id) + '|1"' + (i === list.length - 1 ? ' disabled' : '') + ' aria-label="' + esc(t('down')) + '">↓</button>' + (list.length > 1 ? rmBtn('f|' + st.id) : '') + '</div></div>');
+  }).join('');
+  const add = (S.fedit && S.fedit.isNew) ? stageForm() : '<div class="row"><select id="fnew" data-draft="1" aria-label="' + esc(t('fl_type')) + '">' + STAGE_TYPES.map(x => '<option value="' + x + '">' + esc(t('ty_' + x)) + '</option>').join('') + '</select><button class="btn" data-act="fAdd">' + t('fl_add_stage') + '</button></div>';
+  return '<div class="stack">' + rows + add + '</div>';
+}
+function stageForm(){
+  const e = S.fedit, l = e.lang, isPage = drafts.ftype === 'page';
+  return '<div class="card stack"><div><label>' + t('ed_lang') + '</label>' + langTabs('fLang', l, x => drafts['ft_' + x]) + '<p class="small muted" style="margin-top:6px">' + t('ed_hint') + '</p></div>' +
+    '<div><label for="ft_' + l + '">' + t('fl_title') + ' (' + l.toUpperCase() + ')</label><input type="text" id="ft_' + l + '" maxlength="80"></div>' +
+    '<div class="cols"><div><label for="ftype">' + t('fl_type') + '</label><select id="ftype" data-draft="1" data-chg="fType">' + STAGE_TYPES.map(x => '<option value="' + x + '">' + esc(t('ty_' + x)) + '</option>').join('') + '</select></div>' +
+    (drafts.ftype === 'debate' ? '<div><label for="fround">' + t('fl_round') + '</label><select id="fround" data-draft="1"><option value="1">' + t('fl_round1') + '</option><option value="2">' + t('fl_round2') + '</option></select></div>' : '') + '</div>' +
+    '<div><label for="fx_' + l + '">' + t(isPage ? 'fl_text_page' : 'fl_text_intro') + ' (' + l.toUpperCase() + ')</label><textarea id="fx_' + l + '" style="min-height:160px" maxlength="6000"></textarea></div>' +
+    '<div><label for="fl">' + t('f_links') + '</label><textarea id="fl" style="min-height:60px"></textarea></div>' +
+    '<div class="row"><button class="btn" data-act="fSave">' + t('save') + '</button><button class="btn ghost" data-act="fCancel">' + t('cancel') + '</button></div></div>';
+}
+function themesEditor(){
+  const list = themes();
+  const rows = list.map((th, i) => {
+    if (S.hedit && S.hedit.id === th.id) return themeForm();
+    return card('<div class="row" style="justify-content:space-between"><div><b>' + (i + 1) + '. ' + esc(loc(th.name)) + '</b><div class="small muted">' + esc(loc(th.q)) + '</div><span class="chip">' + t('fl_cards', { n:(th.cards || []).length }) + '</span></div>' +
+      '<div class="table-actions"><button class="btn ghost sm" data-act="hEdit" data-v="' + esc(th.id) + '">' + t('edit') + '</button><button class="btn ghost sm" data-act="hMove" data-v="' + esc(th.id) + '|-1"' + (i === 0 ? ' disabled' : '') + ' aria-label="' + esc(t('up')) + '">↑</button><button class="btn ghost sm" data-act="hMove" data-v="' + esc(th.id) + '|1"' + (i === list.length - 1 ? ' disabled' : '') + ' aria-label="' + esc(t('down')) + '">↓</button>' + (list.length > 1 ? rmBtn('h|' + th.id) : '') + '</div></div>');
+  }).join('');
+  const add = (S.hedit && S.hedit.isNew) ? themeForm() : '<div><button class="btn" data-act="hAdd">' + t('fl_add_theme') + '</button></div>';
+  return '<div class="stack">' + rows + add + '</div>';
+}
+function themeForm(){
+  const e = S.hedit, l = e.lang;
+  return '<div class="card stack"><div><label>' + t('ed_lang') + '</label>' + langTabs('hLang', l, x => drafts['tn_' + x]) + '<p class="small muted" style="margin-top:6px">' + t('ed_hint') + '</p></div>' +
+    '<div><label for="tn_' + l + '">' + t('th_name') + ' (' + l.toUpperCase() + ')</label><input type="text" id="tn_' + l + '" maxlength="120"></div>' +
+    '<div><label for="tq_' + l + '">' + t('th_q') + ' (' + l.toUpperCase() + ')</label><input type="text" id="tq_' + l + '" maxlength="240"></div>' +
+    '<div class="cols"><div><label for="ta_' + l + '">' + t('th_a') + '</label><input type="text" id="ta_' + l + '" maxlength="80"></div><div><label for="tb_' + l + '">' + t('th_b') + '</label><input type="text" id="tb_' + l + '" maxlength="80"></div></div>' +
+    '<div><label for="tc_' + l + '">' + t('th_cards') + ' (' + l.toUpperCase() + ')</label><textarea id="tc_' + l + '" style="min-height:150px"></textarea><p class="small muted">' + t('th_hint') + '</p></div>' +
+    '<div class="row"><button class="btn" data-act="hSave">' + t('save') + '</button><button class="btn ghost" data-act="hCancel">' + t('cancel') + '</button></div></div>';
+}
+const locFrom = f => { const o = {}; LANGS.forEach(l => { const v = (drafts[f + '_' + l] || '').trim(); if (v) o[l] = v; }); return o; };
+async function putFlow(stages){
+  const r = await api('PUT', '/api/staff/flow', { stages:stages });
+  S.flow = r.flow; S.sess = r.sess; S.fedit = null;
+}
+async function putThemes(list){
+  const r = await api('PUT', '/api/staff/themes', { themes:list });
+  S.themes = r.themes; S.sess = r.sess; S.hedit = null;
+}
+const swapAt = (arr, id, dir) => { const a = arr.slice(), i = a.findIndex(x => x.id === id), j = i + dir; if (i < 0 || j < 0 || j >= a.length) return a; const x = a[i]; a[i] = a[j]; a[j] = x; return a; };
+
 /* ---------- редагування контенту ---------- */
 function parseLinks(txt){
   return String(txt || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => {
@@ -634,10 +728,10 @@ const ACT = {
   pwChange(){ return guard(async () => { await api('POST', '/api/staff/password', { oldPassword:drafts.a_old || '', newPassword:drafts.a_new || '' }); drafts.a_old = drafts.a_new = ''; S.ok = t('pw_ok'); }); },
 
   /* керування заходом */
-  stage(d){ return setSess({ stage:d.v, revealed:(d.v === 'debate1' || d.v === 'debate2') ? false : S.sess.revealed }); },
+  stage(d){ const nt = flow().find(x => x.id === d.v); return setSess({ stage:d.v, revealed:(nt && nt.type === 'debate') ? false : S.sess.revealed }); },
   reveal(){ return setSess({ revealed:!S.sess.revealed }); },
   toggleOpen(d){ const o = (S.sess.open || []).slice(), i = o.indexOf(d.v); if (i < 0) o.push(d.v); else o.splice(i, 1); return setSess({ open:o }); },
-  tab(d){ S.tab = d.v; S.err = ''; S.ok = ''; if (d.v === 'sug') loadQueue(); if (d.v === 'team') loadUsers(); if (d.v === 'report'){ loadSessions(); S.repSid = ''; S.repData = null; } },
+  tab(d){ S.tab = d.v; S.fedit = null; S.hedit = null; S.err = ''; S.ok = ''; if (d.v === 'sug') loadQueue(); if (d.v === 'team') loadUsers(); if (d.v === 'report'){ loadSessions(); S.repSid = ''; S.repData = null; } },
   askNew(){ S.confirmNew = true; },
   cancelNew(){ S.confirmNew = false; },
   newSession(){ S.confirmNew = false; const label = (drafts.slabel || '').trim(); drafts.slabel = ''; return guard(async () => { await api('POST', '/api/staff/session/new', { label:label }); await refreshState(); }); },
@@ -656,6 +750,8 @@ const ACT = {
     if (p[0] === 'a') return guard(async () => { await api('DELETE', '/api/staff/activity', { kind:'answers', uid:p[1], key:p[2] }); await refreshState(); });
     if (p[0] === 'e') return guard(async () => { await api('DELETE', '/api/staff/activity', { kind:'entries', uid:p[1], key:p[2] }); await refreshState(); });
     if (p[0] === 'c') return guard(async () => { await api('DELETE', '/api/staff/content/' + encodeURIComponent(p[1])); await loadContent(); });
+    if (p[0] === 'f') return guard(() => putFlow(flow().filter(x => x.id !== p[1])));
+    if (p[0] === 'h') return guard(() => putThemes(themes().filter(x => x.id !== p[1])));
     if (p[0] === 'u') return guard(async () => { await api('DELETE', '/api/admin/users/' + p[1]); await loadUsers(); });
   },
 
@@ -705,6 +801,68 @@ const ACT = {
     try{ S.repData = await api('GET', '/api/state?full=1&sid=' + encodeURIComponent(d.v)); }catch(e){ S.err = errText(e); }
   }
 };
+Object.assign(ACT, {
+  txLang(d){ S.txLang = d.v; },
+  txSave(d){ const v = (drafts['tx_' + S.txLang + '_' + d.v] || '').trim(); return guard(async () => { await api('PUT', '/api/staff/texts', { lang:S.txLang, key:d.v, value:v }); await refreshState(); }); },
+  txReset(d){ delete drafts['tx_' + S.txLang + '_' + d.v]; return guard(async () => { await api('PUT', '/api/staff/texts', { lang:S.txLang, key:d.v, value:'' }); await refreshState(); }); },
+  flowSub(d){ S.flowSub = d.v; S.fedit = null; S.hedit = null; },
+  /* етапи */
+  fAdd(){
+    const type = drafts.fnew || 'page', def = { welcome:'Знайомство', debate:'Дебати', stations:'Станції', finale:'Фінал', page:'Нова сторінка' };
+    S.fedit = { id:'x' + Date.now().toString(36), isNew:true, lang:lang };
+    LANGS.forEach(l => { drafts['ft_' + l] = ''; drafts['fx_' + l] = ''; });
+    drafts['ft_uk'] = def[type]; drafts.ftype = type; drafts.fround = '1'; drafts.fl = '';
+  },
+  fEdit(d){
+    const st = flow().find(x => x.id === d.v); if (!st) return;
+    S.fedit = { id:st.id, isNew:false, lang:lang };
+    LANGS.forEach(l => { drafts['ft_' + l] = (st.title && st.title[l]) || ''; drafts['fx_' + l] = (st.text && st.text[l]) || ''; });
+    drafts.ftype = st.type; drafts.fround = String(st.round || 1); drafts.fl = linksText(st.links);
+  },
+  fLang(d){ if (S.fedit) S.fedit.lang = d.v; },
+  fType(d){ drafts.ftype = d.v; },
+  fCancel(){ S.fedit = null; },
+  fSave(){
+    const e = S.fedit; if (!e) return;
+    const st = { id:e.id, type:drafts.ftype || 'page', title:locFrom('ft'), text:locFrom('fx'), links:parseLinks(drafts.fl) };
+    if (st.type === 'debate') st.round = drafts.fround === '2' ? 2 : 1;
+    if (!Object.keys(st.title).length){ S.err = t('fl_title') + '?'; return; }
+    const list = flow().slice(), i = list.findIndex(x => x.id === e.id);
+    if (i >= 0) list[i] = st; else list.push(st);
+    return guard(() => putFlow(list));
+  },
+  fMove(d){ const p = d.v.split('|'); return guard(() => putFlow(swapAt(flow(), p[0], +p[1]))); },
+  /* теми */
+  hAdd(){
+    S.hedit = { id:'h' + Date.now().toString(36), isNew:true, lang:lang, cardIds:[] };
+    LANGS.forEach(l => { ['tn', 'tq', 'ta', 'tb', 'tc'].forEach(k => { drafts[k + '_' + l] = ''; }); });
+  },
+  hEdit(d){
+    const th = themes().find(x => x.id === d.v); if (!th) return;
+    S.hedit = { id:th.id, isNew:false, lang:lang, cardIds:(th.cards || []).map(c => c.id) };
+    LANGS.forEach(l => {
+      drafts['tn_' + l] = (th.name && th.name[l]) || ''; drafts['tq_' + l] = (th.q && th.q[l]) || ''; drafts['ta_' + l] = (th.a && th.a[l]) || ''; drafts['tb_' + l] = (th.b && th.b[l]) || '';
+      drafts['tc_' + l] = (th.cards || []).map(c => (c.t && c.t[l]) || '').join('\n');
+    });
+  },
+  hLang(d){ if (S.hedit) S.hedit.lang = d.v; },
+  hCancel(){ S.hedit = null; },
+  hSave(){
+    const e = S.hedit; if (!e) return;
+    const name = locFrom('tn'); if (!Object.keys(name).length){ S.err = t('th_name') + '?'; return; }
+    const lines = {}; let n = 0; LANGS.forEach(l => { lines[l] = (drafts['tc_' + l] || '').split('\n').map(x => x.trim()); n = Math.max(n, lines[l].length); });
+    const cards = [];
+    for (let i = 0; i < n; i++){
+      const tt = {}; LANGS.forEach(l => { if (lines[l][i]) tt[l] = lines[l][i]; });
+      if (Object.keys(tt).length) cards.push({ id:e.cardIds[i] || (e.id + 'c' + Date.now().toString(36) + i), t:tt });
+    }
+    const th = { id:e.id, name:name, q:locFrom('tq'), a:locFrom('ta'), b:locFrom('tb'), cards:cards };
+    const list = themes().slice(), i = list.findIndex(x => x.id === e.id);
+    if (i >= 0) list[i] = th; else list.push(th);
+    return guard(() => putThemes(list));
+  },
+  hMove(d){ const p = d.v.split('|'); return guard(() => putThemes(swapAt(themes(), p[0], +p[1]))); }
+});
 async function setSess(patch){
   S.sess = Object.assign({}, S.sess, patch); render();
   await guard(async () => { await api('PUT', '/api/staff/session', patch); await refreshState(); });
@@ -724,6 +882,7 @@ $app.addEventListener('input', e => {
   if (el.tagName === 'TEXTAREA' || el.type === 'text' || el.type === 'password' || el.type === 'search' || el.type === 'number'){
     drafts[el.id] = el.value; S.ui.flash = '';
     if (el.id === 'gq'){ S.q = el.value; render(); return; }
+    if (el.id === 'txq'){ render(); return; }
     refreshCounters();
   }
 });

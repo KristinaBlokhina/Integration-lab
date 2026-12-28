@@ -1,11 +1,10 @@
 'use strict';
-const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const PORT = 3999;
 const BASE = `http://127.0.0.1:${PORT}`;
-const TEST_DIR = path.join(__dirname, 'data_test');
+if (!process.env.TEST_DATABASE_URL) { console.error('Задайте TEST_DATABASE_URL (тестова база PostgreSQL, не справжня).'); process.exit(1); }
 
 console.log('=== ПЕРЕВІРКА СЕРВЕРА ===\n');
 console.log('Node.js:', process.versions.node);
@@ -14,11 +13,9 @@ if (parseInt(process.versions.node.split('.')[0]) < 22) {
   process.exit(1);
 }
 
-if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true, force: true });
-
 console.log('Запуск сервера на порту ' + PORT + '...');
 const proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(__dirname, 'server', 'index.js')], {
-  env: { ...process.env, PORT, DATA_DIR: TEST_DIR, HOST: '127.0.0.1' },
+  env: { ...process.env, PORT, DATABASE_URL: process.env.TEST_DATABASE_URL, HOST: '127.0.0.1' },
   stdio: 'pipe'
 });
 
@@ -55,15 +52,6 @@ setTimeout(async () => {
     }
   }
 
-  console.log('\n=== БАЗА ДАНИХ ===');
-  const dbFile = path.join(TEST_DIR, 'lab.sqlite');
-  if (fs.existsSync(dbFile)) {
-    console.log('OK  База створена: ' + dbFile + ' (' + fs.statSync(dbFile).size + ' байт)');
-  } else {
-    console.log('FAIL База НЕ створена за шляхом: ' + dbFile);
-    allOk = false;
-  }
-
   console.log('\n=== РЕЗУЛЬТАТ ===');
   if (allOk) {
     console.log('ВСЕ ПРАЦЮЄ!');
@@ -73,7 +61,6 @@ setTimeout(async () => {
 
   proc.kill();
   setTimeout(() => {
-    if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true, force: true });
     process.exit(allOk ? 0 : 1);
   }, 500);
 }, 3000);

@@ -130,3 +130,5 @@ input[type=password],input[type=search],input[type=date]{width:100%;font:inherit
 .offline{position:sticky;top:0;z-index:5;background:var(--b);color:var(--b-ink);font-size:13px;font-weight:700;text-align:center;padding:6px}
 .table-actions{display:flex;gap:6px;flex-wrap:wrap}
 @media print{.nav,.top,.foot,.edtools,.btn,.tools,.seg{display:none!important}body{background:#fff;color:#000}.acc .bd{display:block!important}}
+
+.rail{flex-wrap:wrap;row-gap:10px}.rail li{min-width:84px}

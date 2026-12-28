@@ -3,12 +3,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
+const pg = require('pg');
 
 const PORT = 3200 + Math.floor(Math.random() * 500), BASE = 'http://127.0.0.1:' + PORT;
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'il-'));
+/* Окрема змінна, щоб тести ніколи не зачепили справжню базу з DATABASE_URL. */
+const ROOT = process.env.TEST_DATABASE_URL;
+if (!ROOT) throw new Error('Задайте TEST_DATABASE_URL (тестовий PostgreSQL, не справжня база)');
+const DB = 'il_test_' + crypto.randomBytes(4).toString('hex');
+const dbUrl = (() => { const u = new URL(ROOT); u.pathname = '/' + DB; return u.href; })();
+async function root(sql) { const c = new pg.Client({ connectionString: ROOT }); await c.connect(); try { await c.query(sql); } finally { await c.end(); } }
 let proc, code = '';
 
 class Client {
@@ -22,10 +27,11 @@ class Client {
 }
 
 test.before(async () => {
-  proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(__dirname, '..', 'server', 'index.js')], { env: Object.assign({}, process.env, { PORT, DATA_DIR: dir, HOST: '127.0.0.1' }) });
-  await new Promise((res, rej) => { proc.stdout.on('data', d => { const s = String(d); const m = s.match(/configuration code|налаштування: (\w+)/); const c = s.match(/налаштування: (\w+)/); if (c) code = c[1]; if (/http:\/\/localhost/.test(s)) res(); }); proc.on('error', rej); setTimeout(() => rej(new Error('server start timeout')), 8000); });
+  await root('CREATE DATABASE ' + DB);
+  proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(__dirname, '..', 'server', 'index.js')], { env: Object.assign({}, process.env, { PORT, DATABASE_URL: dbUrl, HOST: '127.0.0.1' }) });
+  await new Promise((res, rej) => { proc.stdout.on('data', d => { const s = String(d); const m = s.match(/configuration code|налаштування: (\w+)/); const c = s.match(/налаштування: (\w+)/); if (c) code = c[1]; if (/http:\/\/localhost/.test(s)) res(); }); proc.stderr.on('data', d => process.stderr.write(d)); proc.on('error', rej); setTimeout(() => rej(new Error('server start timeout')), 8000); });
 });
-test.after(() => { proc.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+test.after(async () => { proc.kill(); await root('DROP DATABASE ' + DB + ' WITH (FORCE)'); });
 
 const admin = new Client(), fac = new Client(), p1 = new Client(), p2 = new Client(), anon = new Client();
 
@@ -129,4 +135,67 @@ test('статичні файли і SPA-запасний маршрут', async
   assert.equal((await fetch(BASE + '/app.js')).status, 200);
   assert.equal((await fetch(BASE + '/..%2fserver%2fdb.js')).status, 404);
   assert.equal((await fetch(BASE + '/some/path')).status, 200);
+});
+
+test('сценарій і теми: редагує лише фасилітатор, правила етапів беруться з нього', async () => {
+  const f = new Client(); await f.call('POST', '/api/staff/login', { username: 'maria', password: 'longpassword2' });
+  const flow = (await anon.call('GET', '/api/session')).data.flow;
+  assert.equal(flow.length, 5);
+  assert.equal((await p1.call('PUT', '/api/staff/flow', { stages: flow })).status, 401);
+  assert.equal((await f.call('PUT', '/api/staff/flow', { stages: [] })).status, 400);
+  assert.equal((await f.call('PUT', '/api/staff/flow', { stages: [{ id: 'bad id', type: 'page', title: { uk: 'x' } }] })).status, 400);
+  const custom = flow.concat([{ id: 'break', type: 'page', title: { uk: 'Перерва', en: 'Break' }, text: { uk: 'Кава' }, links: [] }, { id: 'debate3', type: 'debate', round: 1, title: { uk: 'Дебати III' } }]);
+  assert.equal((await f.call('PUT', '/api/staff/flow', { stages: custom })).status, 200);
+  assert.equal((await f.call('PUT', '/api/staff/session', { stage: 'nope' })).status, 400);
+  await f.call('PUT', '/api/staff/session', { stage: 'break' });
+  assert.equal((await p1.call('POST', '/api/entry', { kind: 'icebreaker', text: 'one two three' })).status, 409, 'на сторінці-перерві нічого приймати не можна');
+  await f.call('PUT', '/api/staff/session', { stage: 'debate3', debateId: 't2', revealed: false });
+  const long = 'one two three four five six seven eight nine ten eleven';
+  assert.equal((await p1.call('POST', '/api/answer', { round: 1, debateId: 't2', choice: 'B', reason: long })).status, 200, 'нова дебатна сторінка приймає відповіді');
+  const themes = (await anon.call('GET', '/api/session')).data.themes;
+  const t2 = themes.concat([{ id: 'hnew', name: { uk: 'Нова тема' }, q: { uk: 'Питання?' }, a: { uk: 'Так' }, b: { uk: 'Ні' }, cards: [{ id: 'hnewc1', t: { uk: 'Проблема' } }] }]);
+  assert.equal((await f.call('PUT', '/api/staff/themes', { themes: t2 })).status, 200);
+  await f.call('PUT', '/api/staff/session', { stage: 'stations', open: ['hnew'] });
+  assert.equal((await p1.call('POST', '/api/entry', { kind: 'solution', theme: 'hnew', cardId: 'hnewc1', text: 'one two three four five six seven eight nine' })).status, 200, 'нова тема й картка приймаються');
+  assert.equal((await p1.call('POST', '/api/entry', { kind: 'solution', theme: 't1', cardId: 't1c1', text: 'one two three four five six seven eight nine' })).status, 409, 'закрита тема');
+  assert.equal((await f.call('PUT', '/api/staff/themes', { themes: [{ id: 'x', name: { uk: 'a' }, cards: [{ id: 'dup', t: { uk: 'a' } }, { id: 'dup', t: { uk: 'b' } }] }] })).status, 400);
+  await f.call('PUT', '/api/staff/flow', { stages: flow });
+  assert.equal((await anon.call('GET', '/api/session')).data.sess.stage, 'stations');
+});
+
+test('тексти інтерфейсу: змінює лише фасилітатор, лише відомі ключі', async () => {
+  const f = new Client(); await f.call('POST', '/api/staff/login', { username: 'maria', password: 'longpassword2' });
+  assert.equal((await p1.call('PUT', '/api/staff/texts', { lang: 'uk', key: 'w_prompt', value: 'x' })).status, 401);
+  assert.equal((await f.call('PUT', '/api/staff/texts', { lang: 'xx', key: 'w_prompt', value: 'x' })).status, 400);
+  assert.equal((await f.call('PUT', '/api/staff/texts', { lang: 'uk', key: 'nope_key', value: 'x' })).status, 400);
+  assert.equal((await f.call('PUT', '/api/staff/texts', { lang: 'uk', key: 'w_prompt', value: '<b>x</b>' })).status, 400);
+  assert.equal((await f.call('PUT', '/api/staff/texts', { lang: 'uk', key: 'w_prompt', value: 'Нове питання?' })).status, 200);
+  assert.equal((await anon.call('GET', '/api/session')).data.texts.uk.w_prompt, 'Нове питання?');
+  assert.equal((await f.call('PUT', '/api/staff/texts', { lang: 'uk', key: 'w_prompt', value: '' })).status, 200);
+  assert.equal((await anon.call('GET', '/api/session')).data.texts.uk.w_prompt, undefined);
+});
+
+test('одночасні запити не обходять ліміти', async () => {
+  const f = new Client(); await f.call('POST', '/api/staff/login', { username: 'MARIA', password: 'longpassword2' });
+  await f.call('PUT', '/api/staff/session', { stage: 'stations', open: ['t1'] });
+  const ids = [];
+  for (let i = 0; i < 6; i++) ids.push((await p1.call('POST', '/api/entry', { kind: 'solution', theme: 't1', cardId: 't1c1', text: 'one two three four five six seven eight nine ' + i })).data.id);
+  await f.call('PUT', '/api/staff/session', { stage: 'finale' });
+  const p = new Client(); await p.call('POST', '/api/join', { nick: 'Швидкий' });
+  const r = await Promise.all(ids.map(entryId => p.call('POST', '/api/vote', { entryId })));
+  assert.equal(r.filter(x => x.status === 200).length, 3, 'не більше трьох голосів');
+  assert.equal(r.filter(x => x.status === 409).length, 3);
+  const fb = await Promise.all([1, 2, 3].map(() => p.call('POST', '/api/entry', { kind: 'feedback', rating: 5 })));
+  assert.deepEqual(fb.map(x => x.status).sort(), [200, 409, 409]);
+});
+
+test('живі оновлення приходять після запису', async () => {
+  const f = new Client(); await f.call('POST', '/api/staff/login', { username: 'maria', password: 'longpassword2' });
+  const ac = new AbortController(), res = await fetch(BASE + '/api/stream', { signal: ac.signal }), rd = res.body.getReader();
+  await rd.read();
+  await f.call('PUT', '/api/staff/session', { stage: 'welcome' });
+  const m = await Promise.race([rd.read(), new Promise((_, rej) => setTimeout(() => rej(new Error('no SSE')), 3000))]);
+  assert.match(Buffer.from(m.value).toString(), /"s":\d+/);
+  ac.abort();
+  assert.equal((await anon.call('GET', '/api/session')).data.sess.stage, 'welcome');
 });

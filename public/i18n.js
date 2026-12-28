@@ -15,7 +15,7 @@ en: {
   stage:'Stage', question:'Debate question', minwords:'Minimum words', reveal:'Reveal reasons', hide:'Hide reasons', open:'Open', close:'Close',
   newses:'New session', newses_c:'Start a new session? Old answers stay stored but disappear from this view.', yes:'Yes, start new', cancel:'Cancel',
   addq:'Add your own question', qtext:'Question', opta:'Option A', optb:'Option B', add:'Add', copy:'Copy report', copied:'Copied', csv:'Download CSV', csv_ok:'Saved',
-  partic:'Participants', answers:'Answers', sols:'Solutions', shift:'Changed side', nickc:'Name', choice:'Side', reasonc:'Reason', wordsc:'Words', before_c:'Round 1',
+  partic:'Participants', answers:'Answers', sols:'On the wall', shift:'Changed side', nickc:'Name', choice:'Side', reasonc:'Reason', wordsc:'Words', before_c:'Round 1',
   report_t:'Session report', local:'Preview mode: answers stay on this device only. Share the published link with participants for live use.',
   nowrite:'Your access level cannot save answers. Ask the organiser for contributor access.', anon:'Anonymous', loading:'Connecting…', empty:'Nothing here yet.', custom:'Custom', stations_state:'Stations open to participants', live_for:'Answers for this question'
 },
@@ -23,7 +23,7 @@ uk: {
   sub:'Paths with Belongings', join_t:'Ласкаво просимо', join_p:'Сьогодні ми разом із тими, хто живе тут, шукаємо практичні відповіді на перші місяці в Румунії. Усе, що ви напишете, видно на екрані.',
   nick:'Ваше імʼя або нікнейм (необовʼязково)', nickph:'наприклад, Олена', start:'Приєднатися',
   st_welcome:'Знайомство', st_debate1:'Дебати I', st_stations:'Станції', st_debate2:'Дебати II', st_finale:'Фінал',
-  w_t:'Розминка', w_prompt:'Українці: що б ви хотіли знати в перший місяць у Румунії? Румуни: що вас здивувало у знайомстві з українцями?', w_ph:'Одне-два речення', send:'Надіслати', sent:'Надіслано. Можна додати ще.', w_list:'Стіна думок',
+  w_t:'Розминка', w_prompt:'Що б ви хотіли знати в перший місяць у Румунії?', w_ph:'Одне-два речення', send:'Надіслати', sent:'Надіслано. Можна додати ще.', w_list:'Стіна думок',
   d_t1:'Тихі дебати, раунд 1', d_t2:'Тихі дебати, раунд 2', d2_p:'Те саме питання. Чи змінилася ваша думка після станцій?',
   pick:'Оберіть позицію', reason:'Чому? Щонайменше {n} слів', reasonph:'Поясніть свій вибір своїми словами', words:'{c} із {n} слів',
   submit:'Надіслати відповідь', edit:'Змінити відповідь', waiting:'Відповідь прийнято. Причини зʼявляться, коли фасилітатор їх відкриє.', answered:'Відповідей: {n}',
@@ -35,7 +35,7 @@ uk: {
   stage:'Етап', question:'Питання для дебатів', minwords:'Мінімум слів', reveal:'Показати причини', hide:'Сховати причини', open:'Відкрити', close:'Закрити',
   newses:'Нова сесія', newses_c:'Почати нову сесію? Старі відповіді збережуться, але зникнуть із цього екрана.', yes:'Так, почати нову', cancel:'Скасувати',
   addq:'Додати власне питання', qtext:'Питання', opta:'Варіант A', optb:'Варіант B', add:'Додати', copy:'Копіювати звіт', copied:'Скопійовано', csv:'Завантажити CSV', csv_ok:'Збережено',
-  partic:'Учасників', answers:'Відповідей', sols:'Рішень', shift:'Змінили позицію', nickc:'Імʼя', choice:'Позиція', reasonc:'Причина', wordsc:'Слів', before_c:'Раунд 1',
+  partic:'Учасників', answers:'Відповідей', sols:'Стіна думок', shift:'Змінили позицію', nickc:'Імʼя', choice:'Позиція', reasonc:'Причина', wordsc:'Слів', before_c:'Раунд 1',
   report_t:'Звіт сесії', local:'Режим перегляду: відповіді зберігаються лише на цьому пристрої. Для живої роботи поділіться опублікованим посиланням.',
   nowrite:'З вашим рівнем доступу відповіді не зберігаються. Попросіть організатора надати доступ учасника.', anon:'Анонім', loading:'Підключення…', empty:'Поки нічого.', custom:'Власне', stations_state:'Станції, відкриті для учасників', live_for:'Відповіді на це питання'
 },
@@ -43,7 +43,7 @@ ro: {
   sub:'Paths with Belongings', join_t:'Bun venit', join_p:'Astăzi căutăm împreună, cu oameni care locuiesc aici, soluții practice pentru primele luni în România. Tot ce scrieți apare pe ecran.',
   nick:'Numele sau porecla dvs. (opțional)', nickph:'de ex. Olena', start:'Intră',
   st_welcome:'Bun venit', st_debate1:'Dezbatere I', st_stations:'Stații', st_debate2:'Dezbatere II', st_finale:'Final',
-  w_t:'Încălzire', w_prompt:'Ucraineni: ce ați fi vrut să știți în prima lună în România? Români: ce v-a surprins în întâlnirea cu ucrainenii?', w_ph:'Una sau două propoziții', send:'Trimite', sent:'Trimis. Puteți adăuga încă unul.', w_list:'Peretele de idei',
+  w_t:'Încălzire', w_prompt:'Ce v-a surprins în întâlnirea cu ucrainenii?', w_ph:'Una sau două propoziții', send:'Trimite', sent:'Trimis. Puteți adăuga încă unul.', w_list:'Peretele de idei',
   d_t1:'Dezbatere în tăcere, runda 1', d_t2:'Dezbatere în tăcere, runda 2', d2_p:'Aceeași întrebare. S-a schimbat ceva după stații?',
   pick:'Alegeți o parte', reason:'De ce? Cel puțin {n} cuvinte', reasonph:'Explicați alegerea cu propriile cuvinte', words:'{c} din {n} cuvinte',
   submit:'Trimite răspunsul', edit:'Schimbă răspunsul', waiting:'Răspunsul a fost primit. Motivele apar când facilitatorul le dezvăluie.', answered:'{n} răspunsuri',
@@ -55,7 +55,7 @@ ro: {
   stage:'Etapă', question:'Întrebarea dezbaterii', minwords:'Număr minim de cuvinte', reveal:'Arată motivele', hide:'Ascunde motivele', open:'Deschide', close:'Închide',
   newses:'Sesiune nouă', newses_c:'Începeți o sesiune nouă? Răspunsurile vechi rămân salvate, dar dispar din această vedere.', yes:'Da, începe', cancel:'Anulează',
   addq:'Adăugați propria întrebare', qtext:'Întrebare', opta:'Varianta A', optb:'Varianta B', add:'Adaugă', copy:'Copiază raportul', copied:'Copiat', csv:'Descarcă CSV', csv_ok:'Salvat',
-  partic:'Participanți', answers:'Răspunsuri', sols:'Soluții', shift:'Și-au schimbat partea', nickc:'Nume', choice:'Parte', reasonc:'Motiv', wordsc:'Cuvinte', before_c:'Runda 1',
+  partic:'Participanți', answers:'Răspunsuri', sols:'Peretele de idei', shift:'Și-au schimbat partea', nickc:'Nume', choice:'Parte', reasonc:'Motiv', wordsc:'Cuvinte', before_c:'Runda 1',
   report_t:'Raportul sesiunii', local:'Mod previzualizare: răspunsurile rămân doar pe acest dispozitiv. Pentru lucru live, trimiteți linkul publicat participanților.',
   nowrite:'Nivelul dvs. de acces nu permite salvarea răspunsurilor. Cereți organizatorului acces de participant.', anon:'Anonim', loading:'Se conectează…', empty:'Încă nimic.', custom:'Propriu', stations_state:'Stații deschise participanților', live_for:'Răspunsuri la această întrebare'
 }
@@ -136,4 +136,41 @@ Object.assign(I18N.ro, {
   acc_t:'Contul dvs.', pw_old:'Parola actuală', pw_new:'Parola nouă', pw_save:'Schimbă parola', pw_ok:'Parola a fost schimbată.',
   backup:'Descarcă copia de siguranță completă (JSON)', join_link:'Link pentru participanți', copy_link:'Copiază linkul', rep_sess:'Sesiune', rep_current:'Sesiunea curentă', sess_label:'Denumirea noii sesiuni (opțional)',
   leave_btn:'Ieșire / schimbă numele', offline:'Sunteți offline. Se afișează informațiile salvate.', err_rate:'Prea multe cereri. Așteptați un minut și încercați din nou.', err_gen:'Ceva nu a mers. Încercați din nou.', err_closed:'Acest pas nu mai este deschis.', err_staff:'Autentificați-vă ca facilitator.', saved:'Salvat', loading_more:'Se încarcă…', audit_t:'Acțiuni recente', tm_new_pw:'Parolă nouă'
+});
+
+/* ---------- Сценарій заходу й теми (редагуються на сайті) ---------- */
+Object.assign(I18N.en, {
+  tab_f:'Flow', fl_stages:'Stages', fl_themes:'Themes and questions', fl_hint:'Changes reach participants immediately. Stages appear in the strip at the top in this order.',
+  ty_welcome:'Welcome wall', ty_debate:'Debate (A/B question)', ty_stations:'Solution stations', ty_finale:'Voting and feedback', ty_page:'Information page',
+  fl_round:'Debate round', fl_round1:'Round 1 (before the discussion)', fl_round2:'Round 2 (after, shows who changed their mind)', fl_round1s:'round 1', fl_round2s:'round 2', fl_now:'now',
+  fl_add_stage:'Add stage', fl_add_theme:'Add theme', fl_title:'Stage title', fl_type:'Stage type', fl_text_page:'Page content', fl_text_intro:'Text shown to participants at this stage (optional)', fl_cards:'{n} problems',
+  th_name:'Theme name', th_q:'Debate question', th_a:'Option A', th_b:'Option B', th_cards:'Problems (one per line, same order in every language)', th_hint:'Add new problems at the end of the list so solutions already given stay attached to the right problem.'
+});
+Object.assign(I18N.uk, {
+  tab_f:'Сценарій', fl_stages:'Етапи', fl_themes:'Теми та запитання', fl_hint:'Зміни одразу доходять до учасників. Етапи показуються у смузі вгорі в цьому порядку.',
+  ty_welcome:'Стіна знайомства', ty_debate:'Дебати (запитання A/B)', ty_stations:'Станції рішень', ty_finale:'Голосування та відгук', ty_page:'Інформаційна сторінка',
+  fl_round:'Раунд дебатів', fl_round1:'Раунд 1 (до обговорення)', fl_round2:'Раунд 2 (після, показує хто змінив думку)', fl_round1s:'раунд 1', fl_round2s:'раунд 2', fl_now:'зараз',
+  fl_add_stage:'Додати етап', fl_add_theme:'Додати тему', fl_title:'Назва етапу', fl_type:'Тип етапу', fl_text_page:'Зміст сторінки', fl_text_intro:'Текст для учасників на цьому етапі (необовʼязково)', fl_cards:'проблем: {n}',
+  th_name:'Назва теми', th_q:'Запитання для дебатів', th_a:'Варіант A', th_b:'Варіант B', th_cards:'Проблеми (по одній у рядку, однаковий порядок у всіх мовах)', th_hint:'Нові проблеми додавайте в кінець списку, щоб уже дані рішення лишилися привʼязаними до правильної проблеми.'
+});
+Object.assign(I18N.ro, {
+  tab_f:'Scenariu', fl_stages:'Etape', fl_themes:'Teme și întrebări', fl_hint:'Modificările ajung imediat la participanți. Etapele apar în banda de sus în această ordine.',
+  ty_welcome:'Perete de cunoaștere', ty_debate:'Dezbatere (întrebare A/B)', ty_stations:'Stații de soluții', ty_finale:'Vot și feedback', ty_page:'Pagină informativă',
+  fl_round:'Runda dezbaterii', fl_round1:'Runda 1 (înainte de discuție)', fl_round2:'Runda 2 (după, arată cine și-a schimbat părerea)', fl_round1s:'runda 1', fl_round2s:'runda 2', fl_now:'acum',
+  fl_add_stage:'Adaugă etapă', fl_add_theme:'Adaugă temă', fl_title:'Titlul etapei', fl_type:'Tipul etapei', fl_text_page:'Conținutul paginii', fl_text_intro:'Text pentru participanți la această etapă (opțional)', fl_cards:'{n} probleme',
+  th_name:'Numele temei', th_q:'Întrebarea dezbaterii', th_a:'Varianta A', th_b:'Varianta B', th_cards:'Probleme (câte una pe rând, aceeași ordine în toate limbile)', th_hint:'Adăugați problemele noi la sfârșitul listei, ca soluțiile deja date să rămână legate de problema corectă.'
+});
+
+/* ---------- Тексти сайту (редагуються на сайті) ---------- */
+Object.assign(I18N.en, {
+  tab_x:'Texts', tx_hint:'Change any text on the site. Pick a language, edit and press Save – it appears on all devices at once. "Reset" returns the original text.', tx_search:'Search by key or text', tx_common:'Most used', tx_save:'Save', tx_reset:'Reset', tx_custom:'changed', tx_more:'Showing the first 40 – refine your search.',
+  tx_l_w_t:'Welcome: title', tx_l_w_prompt:'Welcome: question', tx_l_w_ph:'Welcome: answer placeholder', tx_l_w_list:'Welcome: wall heading', tx_l_join_t:'Join: title', tx_l_join_p:'Join: description', tx_l_g_t:'Final: thanks title', tx_l_g_p:'Final: thanks text'
+});
+Object.assign(I18N.uk, {
+  tab_x:'Тексти', tx_hint:'Змінюйте будь-який напис на сайті. Оберіть мову, відредагуйте й натисніть «Зберегти» – зміна одразу з’явиться на всіх пристроях. «Скинути» повертає оригінальний текст.', tx_search:'Пошук за ключем або текстом', tx_common:'Найчастіше змінюють', tx_save:'Зберегти', tx_reset:'Скинути', tx_custom:'змінено', tx_more:'Показано перші 40 – уточніть пошук.',
+  tx_l_w_t:'Знайомство: заголовок', tx_l_w_prompt:'Знайомство: питання', tx_l_w_ph:'Знайомство: підказка в полі відповіді', tx_l_w_list:'Знайомство: заголовок стіни', tx_l_join_t:'Вхід: заголовок', tx_l_join_p:'Вхід: опис', tx_l_g_t:'Фінал: заголовок подяки', tx_l_g_p:'Фінал: текст подяки'
+});
+Object.assign(I18N.ro, {
+  tab_x:'Texte', tx_hint:'Schimbați orice text de pe site. Alegeți limba, editați și apăsați „Salvează” – apare imediat pe toate dispozitivele. „Resetează” readuce textul original.', tx_search:'Căutare după cheie sau text', tx_common:'Cele mai folosite', tx_save:'Salvează', tx_reset:'Resetează', tx_custom:'modificat', tx_more:'Primele 40 – rafinați căutarea.',
+  tx_l_w_t:'Cunoaștere: titlu', tx_l_w_prompt:'Cunoaștere: întrebare', tx_l_w_ph:'Cunoaștere: text în câmpul de răspuns', tx_l_w_list:'Cunoaștere: titlul peretelui', tx_l_join_t:'Intrare: titlu', tx_l_join_p:'Intrare: descriere', tx_l_g_t:'Final: titlu mulțumire', tx_l_g_p:'Final: text mulțumire'
 });

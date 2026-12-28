@@ -1,16 +1,26 @@
-environment:
-  DATA_DIR: /data
-  TRUST_PROXY: "1"
+# Локальний запуск із власною базою. На сайт в інтернеті не впливає.
+name: integration-lab-local
 services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: local
+      POSTGRES_DB: lab
+    volumes:
+      - "pg-data:/var/lib/postgresql"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d lab"]
+      interval: 3s
+      retries: 20
   lab:
     build: .
     restart: unless-stopped
-    ports: ["3000:3000"]
-    volumes: ["lab-data:/data"]
+    depends_on:
+      db: { condition: service_healthy }
+    ports:
+      - "3001:3000"
     environment:
-      DATA_DIR: /data  
-      TRUST_PROXY: "1"
-      # ADMIN_USERNAME: admin
-      # ADMIN_PASSWORD: change-me-please-long
+      DATABASE_URL: "postgresql://postgres:local@db:5432/lab"
 volumes:
-  lab-data:
+  pg-data:

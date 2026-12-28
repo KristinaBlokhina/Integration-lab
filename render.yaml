@@ -1,0 +1,14 @@
+# Render Blueprint: безкоштовний вебсервіс. База даних живе в Neon (PostgreSQL).
+services:
+  - type: web
+    name: integration-lab
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL            # рядок підключення з Neon
+        sync: false
+      - key: TRUST_PROXY
+        value: "1"

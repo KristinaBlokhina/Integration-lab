@@ -31,61 +31,60 @@ function validateUsername(u) {
 const publicUser = u => ({ id: u.id, username: u.username, name: u.name, role: u.role, disabled: !!u.disabled, last_login: u.last_login, created_at: u.created_at });
 
 let setupCode = null;
-const needsSetup = () => q.get('SELECT COUNT(*) n FROM users').n === 0;
+const needsSetup = async () => (await q.get('SELECT COUNT(*) n FROM users')).n === 0;
 
 /* Перший адміністратор: або з ADMIN_USERNAME/ADMIN_PASSWORD, або через /setup із одноразовим кодом з консолі. */
-function bootstrap() {
-  if (!needsSetup()) return;
+async function bootstrap() {
+  if (!await needsSetup()) return;
   const u = process.env.ADMIN_USERNAME, p = process.env.ADMIN_PASSWORD;
   if (u && p) {
     validateUsername(u); validatePassword(p);
-    q.run('INSERT INTO users(username,name,role,pass,created_at) VALUES(?,?,?,?,?)', u, u, 'admin', hashPassword(p), Date.now());
+    await q.run('INSERT INTO users(username,name,role,pass,created_at) VALUES(?,?,?,?,?)', u, u, 'admin', hashPassword(p), Date.now());
     console.log('Створено адміністратора з ADMIN_USERNAME/ADMIN_PASSWORD. Приберіть пароль зі змінних середовища.');
     return;
   }
   setupCode = crypto.randomBytes(5).toString('hex');
   console.log('\n=== ПЕРШИЙ ЗАПУСК ===\nВідкрийте сайт, перейдіть до «Вхід для фасилітатора» і створіть адміністратора.\nОдноразовий код налаштування: ' + setupCode + '\n=====================\n');
 }
-function setupAdmin(b) {
-  if (!needsSetup()) fail('already configured', 409);
+async function setupAdmin(b) {
+  if (!await needsSetup()) fail('already configured', 409);
   const code = String(b.code || '');
   if (!setupCode || code.length !== setupCode.length || !crypto.timingSafeEqual(Buffer.from(code), Buffer.from(setupCode))) fail('invalid setup code', 403);
   validateUsername(b.username); validatePassword(b.password);
   const name = String(b.name || b.username).trim().slice(0, 80);
-  const r = q.run('INSERT INTO users(username,name,role,pass,created_at,last_login) VALUES(?,?,?,?,?,?)', b.username, name, 'admin', hashPassword(b.password), Date.now(), Date.now());
-  setupCode = null;
-  return publicUser(q.get('SELECT * FROM users WHERE id=?', r.lastInsertRowid));
+  const u = await q.get('INSERT INTO users(username,name,role,pass,created_at,last_login) VALUES(?,?,?,?,?,?) RETURNING *', b.username, name, 'admin', hashPassword(b.password), Date.now(), Date.now());
+  return publicUser(u);
 }
 
-function verifyLogin(username, password) {
-  const u = q.get('SELECT * FROM users WHERE username=?', String(username));
+async function verifyLogin(username, password) {
+  const u = await q.get('SELECT * FROM users WHERE lower(username)=lower(?)', String(username));
   const ok = checkPassword(String(password), u ? u.pass : DUMMY);
   if (!u || !ok || u.disabled) return null;
-  q.run('UPDATE users SET last_login=? WHERE id=?', Date.now(), u.id);
+  await q.run('UPDATE users SET last_login=? WHERE id=?', Date.now(), u.id);
   return u;
 }
-function createStaffSession(userId) {
+async function createStaffSession(userId) {
   const token = newToken();
-  q.run('DELETE FROM staff_sessions WHERE expires < ?', Date.now());
-  q.run('INSERT INTO staff_sessions(token,user_id,expires) VALUES(?,?,?)', sha(token), userId, Date.now() + STAFF_TTL);
+  await q.run('DELETE FROM staff_sessions WHERE expires < ?', Date.now());
+  await q.run('INSERT INTO staff_sessions(token,user_id,expires) VALUES(?,?,?)', sha(token), userId, Date.now() + STAFF_TTL);
   return token;
 }
-function destroyStaffSession(token) { q.run('DELETE FROM staff_sessions WHERE token=?', sha(token)); }
-function staffFromToken(token) {
+async function destroyStaffSession(token) { await q.run('DELETE FROM staff_sessions WHERE token=?', sha(token)); }
+async function staffFromToken(token) {
   if (!token) return null;
-  const r = q.get('SELECT u.*, s.expires FROM staff_sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?', sha(token));
+  const r = await q.get('SELECT u.*, s.expires FROM staff_sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?', sha(token));
   if (!r || r.expires < Date.now() || r.disabled) return null;
   return r;
 }
-function createParticipant(nick, lang) {
+async function createParticipant(nick, lang) {
   const id = 'p_' + crypto.randomBytes(6).toString('hex'), token = newToken(), now = Date.now();
-  q.run('INSERT INTO participants(id,nick,token,lang,created_at,last_seen) VALUES(?,?,?,?,?,?)', id, nick, sha(token), lang, now, now);
+  await q.run('INSERT INTO participants(id,nick,token,lang,created_at,last_seen) VALUES(?,?,?,?,?,?)', id, nick, sha(token), lang, now, now);
   return { id, token };
 }
-function participantFromToken(token) {
+async function participantFromToken(token) {
   if (!token) return null;
-  const p = q.get('SELECT id,nick,lang,last_seen FROM participants WHERE token=?', sha(token));
-  if (p && Date.now() - p.last_seen > 60000) q.run('UPDATE participants SET last_seen=? WHERE id=?', Date.now(), p.id);
+  const p = await q.get('SELECT id,nick,lang,last_seen FROM participants WHERE token=?', sha(token));
+  if (p && Date.now() - p.last_seen > 60000) await q.run('UPDATE participants SET last_seen=? WHERE id=?', Date.now(), p.id);
   return p || null;
 }
 function parseCookies(h) {
@@ -94,40 +93,43 @@ function parseCookies(h) {
 }
 
 /* керування користувачами */
-const listUsers = () => q.all('SELECT * FROM users ORDER BY created_at').map(publicUser);
-function createUser(b) {
+const listUsers = async () => (await q.all('SELECT * FROM users ORDER BY created_at')).map(publicUser);
+async function createUser(b) {
   validateUsername(b.username); validatePassword(b.password);
   const role = b.role === 'admin' ? 'admin' : 'facilitator';
-  if (q.get('SELECT 1 x FROM users WHERE username=?', b.username)) fail('username already exists', 409);
-  const r = q.run('INSERT INTO users(username,name,role,pass,created_at) VALUES(?,?,?,?,?)', b.username, String(b.name || b.username).trim().slice(0, 80), role, hashPassword(b.password), Date.now());
-  return publicUser(q.get('SELECT * FROM users WHERE id=?', r.lastInsertRowid));
+  if (await q.get('SELECT 1 x FROM users WHERE lower(username)=lower(?)', b.username)) fail('username already exists', 409);
+  const u = await q.get('INSERT INTO users(username,name,role,pass,created_at) VALUES(?,?,?,?,?) RETURNING *', b.username, String(b.name || b.username).trim().slice(0, 80), role, hashPassword(b.password), Date.now());
+  return publicUser(u);
 }
-function activeAdmins(exceptId) { return q.get("SELECT COUNT(*) n FROM users WHERE role='admin' AND disabled=0 AND id<>?", exceptId || 0).n; }
-function updateUser(id, b, selfId) {
-  const u = q.get('SELECT * FROM users WHERE id=?', id); if (!u) fail('not found', 404);
+const validId = id => Number.isInteger(id) && id > 0 && id <= 2147483647;
+async function activeAdmins(exceptId) { return (await q.get("SELECT COUNT(*) n FROM users WHERE role='admin' AND disabled=0 AND id<>?", exceptId || 0)).n; }
+async function updateUser(id, b, selfId) {
+  if (!validId(id)) fail('not found', 404);
+  const u = await q.get('SELECT * FROM users WHERE id=?', id); if (!u) fail('not found', 404);
   const role = b.role ? (b.role === 'admin' ? 'admin' : 'facilitator') : u.role;
   const disabled = b.disabled != null ? (b.disabled ? 1 : 0) : u.disabled;
-  if ((role !== 'admin' || disabled) && u.role === 'admin' && !u.disabled && activeAdmins(u.id) === 0) fail('cannot remove the last active admin', 409);
+  if ((role !== 'admin' || disabled) && u.role === 'admin' && !u.disabled && await activeAdmins(u.id) === 0) fail('cannot remove the last active admin', 409);
   if (id === selfId && disabled) fail('cannot disable yourself', 409);
   let pass = u.pass;
   if (b.password) { validatePassword(b.password); pass = hashPassword(b.password); }
-  tx(() => {
-    q.run('UPDATE users SET name=?, role=?, disabled=?, pass=? WHERE id=?', b.name != null ? String(b.name).trim().slice(0, 80) : u.name, role, disabled, pass, id);
-    if (b.password || disabled || role !== u.role) q.run('DELETE FROM staff_sessions WHERE user_id=?', id);
+  await tx(async () => {
+    await q.run('UPDATE users SET name=?, role=?, disabled=?, pass=? WHERE id=?', b.name != null ? String(b.name).trim().slice(0, 80) : u.name, role, disabled, pass, id);
+    if (b.password || disabled || role !== u.role) await q.run('DELETE FROM staff_sessions WHERE user_id=?', id);
   });
-  return publicUser(q.get('SELECT * FROM users WHERE id=?', id));
+  return publicUser(await q.get('SELECT * FROM users WHERE id=?', id));
 }
-function deleteUser(id, selfId) {
-  const u = q.get('SELECT * FROM users WHERE id=?', id); if (!u) fail('not found', 404);
+async function deleteUser(id, selfId) {
+  if (!validId(id)) fail('not found', 404);
+  const u = await q.get('SELECT * FROM users WHERE id=?', id); if (!u) fail('not found', 404);
   if (id === selfId) fail('cannot delete yourself', 409);
-  if (u.role === 'admin' && !u.disabled && activeAdmins(u.id) === 0) fail('cannot remove the last active admin', 409);
-  q.run('DELETE FROM users WHERE id=?', id);
+  if (u.role === 'admin' && !u.disabled && await activeAdmins(u.id) === 0) fail('cannot remove the last active admin', 409);
+  await q.run('DELETE FROM users WHERE id=?', id);
 }
-function changeOwnPassword(id, oldPw, newPw, keepToken) {
-  const u = q.get('SELECT * FROM users WHERE id=?', id);
+async function changeOwnPassword(id, oldPw, newPw, keepToken) {
+  const u = await q.get('SELECT * FROM users WHERE id=?', id);
   if (!checkPassword(String(oldPw || ''), u.pass)) fail('wrong current password', 403);
   validatePassword(newPw);
-  tx(() => { q.run('UPDATE users SET pass=? WHERE id=?', hashPassword(newPw), id); q.run('DELETE FROM staff_sessions WHERE user_id=? AND token<>?', id, sha(keepToken)); });
+  await tx(async () => { await q.run('UPDATE users SET pass=? WHERE id=?', hashPassword(newPw), id); await q.run('DELETE FROM staff_sessions WHERE user_id=? AND token<>?', id, sha(keepToken)); });
 }
 
 module.exports = { SCOOKIE, PCOOKIE, STAFF_TTL, needsSetup, bootstrap, setupAdmin, verifyLogin, createStaffSession, destroyStaffSession, staffFromToken, createParticipant, participantFromToken, parseCookies, listUsers, createUser, updateUser, deleteUser, changeOwnPassword, hashPassword, validatePassword };
